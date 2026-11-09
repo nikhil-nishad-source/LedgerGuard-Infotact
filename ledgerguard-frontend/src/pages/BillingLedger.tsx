@@ -1,0 +1,182 @@
+import { io } from 'socket.io-client';
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+import { Plus, FileText, AlertCircle } from 'lucide-react';
+
+const BillingLedger = () => {
+    const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+    const [invoices, setInvoices] = useState<any[]>([]);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [errorMsg, setErrorMsg] = useState('');
+
+    const [clientName, setClientName] = useState('');
+    const [amount, setAmount] = useState('');
+
+    const fetchInvoices = async () => {
+        try {
+            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+            const { data } = await axios.get('http://localhost:5000/api/billing', config);
+            setInvoices(data);
+        } catch (error) {
+            console.error('Error fetching invoices', error);
+        }
+    };
+
+    useEffect(() => {
+        fetchInvoices();
+
+        const socket = io('http://localhost:5000', {
+            auth: {
+                token: userInfo.token
+            }
+        });
+
+        socket.on('invoice_created', (newInvoice) => {
+            console.log('Real-time update received:', newInvoice);
+            fetchInvoices();
+        });
+
+        return () => {
+            socket.disconnect();
+        };
+    }, [userInfo.token]);
+
+    const handleCreateInvoice = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setErrorMsg('');
+
+        // Generate a unique ID for this transaction attempt
+        const idempotencyKey = crypto.randomUUID();
+
+        try {
+            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+            await axios.post('http://localhost:5000/api/billing', {
+                clientName,
+                amount: Number(amount),
+                idempotencyKey
+            }, config);
+
+            setIsModalOpen(false);
+            setClientName('');
+            setAmount('');
+            fetchInvoices();
+        } catch (error: any) {
+            if (error.response && error.response.status === 409) {
+                setErrorMsg(error.response.data.message);
+            } else {
+                setErrorMsg('Something went wrong. Please try again.');
+            }
+        }
+    };
+
+    return (
+        <div className="space-y-6 max-w-6xl mx-auto">
+            <div className="flex justify-between items-center">
+                <div>
+                    <h2 className="text-2xl font-bold text-gray-800">Billing Ledger</h2>
+                    <p className="text-gray-500">Manage your transactions and invoices.</p>
+                </div>
+                <button
+                    onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
+                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-all"
+                >
+                    <Plus size={18} />
+                    Create Invoice
+                </button>
+            </div>
+
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <table className="w-full text-left">
+                    <thead className="bg-gray-50 border-b border-gray-200">
+                        <tr>
+                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Client Name</th>
+                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Amount</th>
+                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Status</th>
+                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Date</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                        {invoices.length === 0 ? (
+                            <tr>
+                                <td colSpan={4} className="px-6 py-10 text-center text-gray-500">
+                                    <FileText size={40} className="mx-auto text-gray-300 mb-2" />
+                                    No invoices found. Create your first one!
+                                </td>
+                            </tr>
+                        ) : (
+                            invoices.map((inv) => (
+                                <tr key={inv._id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 font-medium text-gray-800">{inv.clientName}</td>
+                                    <td className="px-6 py-4 text-gray-600">${inv.amount.toFixed(2)}</td>
+                                    <td className="px-6 py-4">
+                                        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
+                                            {inv.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 text-gray-500 text-sm">
+                                        {new Date(inv.createdAt).toLocaleDateString()}
+                                    </td>
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+
+            {isModalOpen && (
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-2xl">
+                        <h3 className="text-xl font-bold mb-4">Create New Invoice</h3>
+
+                        {errorMsg && (
+                            <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg flex items-start gap-2 text-sm">
+                                <AlertCircle size={18} className="mt-0.5 flex-shrink-0" />
+                                <p>{errorMsg}</p>
+                            </div>
+                        )}
+
+                        <form onSubmit={handleCreateInvoice} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Client Name</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={clientName}
+                                    onChange={(e) => setClientName(e.target.value)}
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Amount ($)</label>
+                                <input
+                                    type="number"
+                                    required
+                                    value={amount}
+                                    onChange={(e) => setAmount(e.target.value)}
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                                />
+                            </div>
+                            <div className="flex justify-end gap-3 mt-6">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsModalOpen(false)}
+                                    className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
+                                >
+                                    Save Invoice
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default BillingLedger;

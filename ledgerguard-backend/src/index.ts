@@ -1,0 +1,65 @@
+import express, { Request, Response } from 'express';
+import http from 'http';
+import { Server } from 'socket.io';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import jwt from 'jsonwebtoken';
+import fs from 'fs';
+import path from 'path';
+
+import connectDB from './config/db';
+import authRoutes from './routes/authRoutes';
+import tenantRoutes from './routes/tenantRoutes';
+import billingRoutes from './routes/billingRoutes';
+
+dotenv.config();
+connectDB();
+
+const app = express();
+const httpServer = http.createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: '*' }
+});
+
+app.set('io', io);
+
+const publicKey = fs.readFileSync(path.join(__dirname, '../public.pem'), 'utf8');
+
+io.use((socket, next) => {
+  const token = socket.handshake.auth.token;
+  if (!token) {
+    return next(new Error('Authentication error'));
+  }
+  try {
+    const decoded = jwt.verify(token, publicKey, { algorithms: ['RS256'] }) as any;
+    socket.data.tenantId = decoded.tenantId;
+    next();
+  } catch (err) {
+    next(new Error('Authentication error'));
+  }
+});
+
+io.on('connection', (socket) => {
+  const tenantId = socket.data.tenantId;
+  if (tenantId) {
+    socket.join(`tenant_${tenantId}`);
+    console.log(`Socket connected for Tenant: ${tenantId}`);
+  }
+});
+
+app.use(cors());
+app.use(express.json());
+
+app.use('/api/auth', authRoutes);
+app.use('/api/tenant', tenantRoutes);
+app.use('/api/billing', billingRoutes);
+
+app.get('/', (req: Request, res: Response) => {
+  res.status(200).json({ message: 'LedgerGuard API is running securely with WebSockets.' });
+});
+
+const PORT = process.env.PORT || 5000;
+
+httpServer.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
