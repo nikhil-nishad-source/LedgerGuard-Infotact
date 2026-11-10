@@ -8,6 +8,7 @@ const BillingLedger = () => {
     const [invoices, setInvoices] = useState<any[]>([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [clientName, setClientName] = useState('');
     const [amount, setAmount] = useState('');
@@ -44,8 +45,8 @@ const BillingLedger = () => {
     const handleCreateInvoice = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMsg('');
+        setIsSubmitting(true); // Loading start
 
-        // Generate a unique ID for this transaction attempt
         const idempotencyKey = crypto.randomUUID();
 
         try {
@@ -64,8 +65,10 @@ const BillingLedger = () => {
             if (error.response && error.response.status === 409) {
                 setErrorMsg(error.response.data.message);
             } else {
-                setErrorMsg('Something went wrong. Please try again.');
+                setErrorMsg('Failed to connect. Please check internet.');
             }
+        } finally {
+            setIsSubmitting(false); // Loading end
         }
     };
 
@@ -166,9 +169,10 @@ const BillingLedger = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
+                                    disabled={isSubmitting}
+                                    className={`px-4 py-2 text-white rounded-lg ${isSubmitting ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}`}
                                 >
-                                    Save Invoice
+                                    {isSubmitting ? 'Saving...' : 'Save Invoice'}
                                 </button>
                             </div>
                         </form>
