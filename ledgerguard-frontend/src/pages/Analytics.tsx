@@ -32,18 +32,11 @@ const Analytics = () => {
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
         const { data } = await axios.get('http://localhost:5000/api/billing/analytics', config);
 
-        let paidCount = 0;
-        let paidAmount = 0;
-        let pendingCount = 0;
-
-        data.forEach((item: any) => {
-          if (item._id === 'paid') {
-            paidCount = item.count;
-            paidAmount = item.totalAmount;
-          } else if (item._id === 'pending') {
-            pendingCount = item.count;
-          }
-        });
+        // Naya Logic: Ganesh ke backend ke hisaab se data parse kar rahe hain
+        const overview = data.overview || {};
+        const paidAmount = overview.paidRevenue || 0;
+        const paidCount = overview.paidInvoices || 0;
+        const pendingCount = overview.pendingInvoices || 0;
 
         setChartData({
           labels: ['Revenue by Status'],
@@ -56,7 +49,7 @@ const Analytics = () => {
             }
           ],
           pieData: {
-            labels: ['Paid Invoices', 'Other Invoices'],
+            labels: ['Paid Invoices', 'Pending Invoices'],
             datasets: [
               {
                 data: [paidCount, pendingCount],
