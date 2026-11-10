@@ -8,6 +8,7 @@ An enterprise-grade SaaS billing engine designed for strict data isolation, fail
 - **Idempotent Ledger:** Prevents double-charging during network failures using MongoDB ACID transactions and unique idempotency keys.
 - **Real-Time Updates:** Instant dashboard updates using WebSockets (Socket.io) without requiring a page reload.
 - **Analytics Pipeline:** MongoDB Aggregation for real-time revenue and usage metrics visualized with Chart.js.
+- **Brute-Force Protection:** Strict rate limiting implemented on the login route to block multiple failed attempts and prevent unauthorized access.
 
 ## 💻 Tech Stack
 - **Frontend:** React, TypeScript, Tailwind CSS, Chart.js, Socket.io-client
@@ -67,6 +68,21 @@ bash
 cd ledgerguard-frontend
 npm install
 npm run dev
+
+## 🔗 API Endpoints
+
+### Authentication
+- `POST /api/auth/register` - Register a new user/tenant.
+- `POST /api/auth/login` - Authenticate user and receive RSA-256 JWT token.
+
+### Billing
+- `GET /api/billing` - Fetch all invoices for the logged-in tenant.
+- `POST /api/billing` - Create a new invoice (requires `idempotencyKey`).
+- `GET /api/billing/analytics` - Fetch aggregated revenue and usage metrics.
+
+### Tenant Management
+- `GET /api/tenant/dashboard-stats` - Fetch isolated tenant statistics.
+
 📊 Architecture Overview
 API Gateway: Intercepts requests, decodes RSA-256 JWT, and routes based on tenantId.
 
