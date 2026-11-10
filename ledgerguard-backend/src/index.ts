@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
@@ -48,7 +49,21 @@ io.on('connection', (socket) => {
 });
 
 app.use(cors());
+
+// Strict Login Rate Limiting to prevent brute-force
+const loginLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes block duration
+  max: 5, // Limit each IP to 5 failed attempts
+  message: { message: 'Too Many Requests at the Moment. Try After Sometimes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // Only Wrong password attempts will count
+});
+
 app.use(express.json());
+
+// Apply limiter ONLY to the login route before general auth routes
+app.use('/api/auth/login', loginLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/tenant', tenantRoutes);
