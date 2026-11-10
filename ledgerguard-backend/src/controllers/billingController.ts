@@ -1,36 +1,50 @@
-import { Response } from 'express';
-import { AuthRequest } from '../middlewares/authMiddleware';
-import { getTenantConnection } from '../config/dynamicDb';
-import invoiceSchema from '../models/Invoice';
+import { Response } from "express";
+import { AuthRequest } from "../middlewares/authMiddleware";
+import { getTenantConnection } from "../config/dynamicDb";
+import invoiceSchema from "../models/Invoice";
 
-export const createInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
+export const createInvoice = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   const tenantId = req.user?.tenantId;
   const { clientName, amount, idempotencyKey } = req.body;
 
-  if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-  if (!idempotencyKey) { res.status(400).json({ message: 'Idempotency key is required' }); return; }
+  if (!tenantId) {
+    res.status(400).json({ message: "Tenant missing" });
+    return;
+  }
+  if (!idempotencyKey) {
+    res.status(400).json({ message: "Idempotency key is required" });
+    return;
+  }
 
   const db = await getTenantConnection(tenantId);
-  const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+  const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
   const session = await db.startSession();
   session.startTransaction();
 
   try {
-    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(session);
-    
+    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(
+      session,
+    );
+
     if (existingInvoice) {
       await session.abortTransaction();
       session.endSession();
-      res.status(409).json({ message: 'Duplicate transaction detected. This invoice was already created.' });
+      res.status(409).json({
+        message:
+          "Duplicate transaction detected. This invoice was already created.",
+      });
       return;
     }
 
     const newInvoice = new Invoice({
       clientName,
       amount,
-      status: 'paid',
-      idempotencyKey
+      status: "pending",
+      idempotencyKey,
     });
 
     await newInvoice.save({ session });
@@ -38,61 +52,201 @@ export const createInvoice = async (req: AuthRequest, res: Response): Promise<vo
     await session.commitTransaction();
     session.endSession();
 
-    const io = req.app.get('io');
+    const io = req.app.get("io");
     if (io) {
-      io.to(`tenant_${tenantId}`).emit('invoice_created', newInvoice);
+      io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
     }
-
-    res.status(201).json(newInvoice);;
 
     res.status(201).json(newInvoice);
   } catch (error: any) {
     await session.abortTransaction();
     session.endSession();
-    
+
     if (error.code === 11000) {
-      res.status(409).json({ message: 'Duplicate transaction detected by Database constraint.' });
+      res.status(409).json({
+        message: "Duplicate transaction detected by Database constraint.",
+      });
       return;
     }
-    res.status(500).json({ message: 'Error creating invoice' });
+    res.status(500).json({ message: "Error creating invoice" });
   }
 };
 
-export const getInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getInvoices = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
+    if (!tenantId) {
+      res.status(400).json({ message: "Tenant missing" });
+      return;
+    }
 
     const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
     const invoices = await Invoice.find({}).sort({ createdAt: -1 });
     res.status(200).json(invoices);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching invoices' });
+    res.status(500).json({ message: "Error fetching invoices" });
   }
 };
 
-export const getAnalytics = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getAnalytics = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
+
+    if (!tenantId) {
+      res.status(400).json({ message: "Tenant missing" });
+      return;
+    }
 
     const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const stats = await Invoice.aggregate([
+    const result = await Invoice.aggregate([
       {
-        $group: {
-          _id: "$status",
-          totalAmount: { $sum: "$amount" },
-          count: { $sum: 1 }
-        }
-      }
+        $facet: {
+          // Overall invoice statistics
+          overview: [
+            {
+              $group: {
+                _id: null,
+
+                totalInvoices: { $sum: 1 },
+                totalRevenue: { $sum: "$amount" },
+
+                paidRevenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
+                  },
+                },
+
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
+                },
+
+                paidInvoices: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, 1, 0],
+                  },
+                },
+
+                pendingInvoices: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, 1, 0],
+                  },
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                totalInvoices: 1,
+                totalRevenue: 1,
+                paidRevenue: 1,
+                pendingAmount: 1,
+                paidInvoices: 1,
+                pendingInvoices: 1,
+              },
+            },
+          ],
+
+          // Monthly invoice statistics
+          monthlyAnalytics: [
+            {
+              $match: {
+                createdAt: { $type: "date" },
+              },
+            },
+            {
+              $group: {
+                _id: {
+                  $dateToString: {
+                    format: "%Y-%m",
+                    date: "$createdAt",
+                  },
+                },
+
+                totalInvoices: { $sum: 1 },
+                totalRevenue: { $sum: "$amount" },
+
+                paidRevenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
+                  },
+                },
+
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
+                },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ],
+
+          // Yearly invoice statistics
+          yearlyAnalytics: [
+            {
+              $match: {
+                createdAt: { $type: "date" },
+              },
+            },
+            {
+              $group: {
+                _id: {
+                  $dateToString: {
+                    format: "%Y",
+                    date: "$createdAt",
+                  },
+                },
+
+                totalInvoices: { $sum: 1 },
+                totalRevenue: { $sum: "$amount" },
+
+                paidRevenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
+                  },
+                },
+
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
+                },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ],
+        },
+      },
     ]);
 
-    res.status(200).json(stats);
+    res.status(200).json({
+      success: true,
+      tenantId,
+      overview: result[0]?.overview[0] || {
+        totalInvoices: 0,
+        totalRevenue: 0,
+        paidRevenue: 0,
+        pendingAmount: 0,
+        paidInvoices: 0,
+        pendingInvoices: 0,
+      },
+      monthlyAnalytics: result[0]?.monthlyAnalytics || [],
+      yearlyAnalytics: result[0]?.yearlyAnalytics || [],
+    });
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching analytics' });
+    console.error("Analytics Error:", error);
+    res.status(500).json({ message: "Error fetching analytics" });
   }
 };
