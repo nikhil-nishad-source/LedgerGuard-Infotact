@@ -1,42 +1,34 @@
-import { io } from 'socket.io-client';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { ArrowUpRight, ArrowDownRight, DollarSign, Users, Activity } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, DollarSign, Users, Activity, TrendingUp, CheckCircle } from 'lucide-react';
 
 const Dashboard = () => {
   const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-  const [invoices, setInvoices] = useState<any[]>([]);
+  const [analyticsData, setAnalyticsData] = useState<any>(null);
 
   useEffect(() => {
-    const fetchInvoices = async () => {
+    const fetchAnalytics = async () => {
       try {
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-        const { data } = await axios.get('http://localhost:5000/api/billing', config);
-        setInvoices(data);
+        const { data } = await axios.get('http://localhost:5000/api/billing/analytics', config);
+        setAnalyticsData(data);
       } catch (error) {
-        console.error('Error fetching invoices', error);
+        console.error('Error fetching analytics', error);
       }
     };
-
-    fetchInvoices();
-
-    const socket = io('http://localhost:5000', {
-      auth: { token: userInfo.token }
-    });
-
-    socket.on('invoice_created', () => {
-      fetchInvoices();
-    });
-
-    return () => {
-      socket.disconnect();
-    };
+    fetchAnalytics();
   }, [userInfo.token]);
+
+  if (!analyticsData) {
+    return <div className="flex justify-center items-center h-64 text-gray-500">Loading analytics data...</div>;
+  }
+
+  const { overview, reportMetrics } = analyticsData;
 
   const statCards = [
     {
       label: 'Total Revenue',
-      value: `$${invoices.reduce((acc, curr) => acc + curr.amount, 0).toFixed(2)}`,
+      value: `$${overview.paidRevenue.toFixed(2)}`,
       change: '+20.1% from last month',
       positive: true,
       icon: DollarSign,
@@ -46,8 +38,8 @@ const Dashboard = () => {
       changeColor: '#16a34a',
     },
     {
-      label: 'Active Invoices',
-      value: invoices.length.toString(),
+      label: 'Total Invoices',
+      value: overview.totalInvoices.toString(),
       change: '+15 new this week',
       positive: true,
       icon: Users,
@@ -57,8 +49,8 @@ const Dashboard = () => {
       changeColor: '#3b5fe2',
     },
     {
-      label: 'Failed Transactions',
-      value: '0',
+      label: 'Pending Amount',
+      value: `$${overview.pendingAmount.toFixed(2)}`,
       change: '-2.5% from last month',
       positive: false,
       icon: Activity,
@@ -67,6 +59,28 @@ const Dashboard = () => {
       changeBg: '#fff5f5',
       changeColor: '#dc2626',
     },
+    {
+      label: 'Avg Invoice Value',
+      value: `$${reportMetrics.averageInvoiceValue.toFixed(2)}`,
+      change: 'Calculated by Worker Thread',
+      positive: true,
+      icon: TrendingUp,
+      iconBg: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)',
+      iconShadow: 'rgba(245,158,11,0.25)',
+      changeBg: '#fffbeb',
+      changeColor: '#d97706',
+    },
+    {
+      label: 'Paid Rate',
+      value: `${reportMetrics.paidRate.toFixed(1)}%`,
+      change: 'Invoices successfully paid',
+      positive: true,
+      icon: CheckCircle,
+      iconBg: 'linear-gradient(135deg, #8b5cf6 0%, #a78bfa 100%)',
+      iconShadow: 'rgba(139,92,246,0.25)',
+      changeBg: '#f5f3ff',
+      changeColor: '#7c3aed',
+    }
   ];
 
   return (
@@ -83,16 +97,16 @@ const Dashboard = () => {
         </p>
         <h2 className="text-2xl sm:text-3xl font-bold text-white">Dashboard Overview</h2>
         <p className="mt-1 text-sm" style={{ color: '#c0d0ff' }}>
-          Welcome back, {userInfo.name || 'User'} — here is your billing summary.
+          Welcome back, {userInfo.name || 'User'} — here is your real-time billing summary.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-        {statCards.map((card) => {
+        {statCards.map((card, index) => {
           const Icon = card.icon;
           return (
             <div
-              key={card.label}
+              key={index}
               className="rounded-2xl p-6 transition-all duration-200"
               style={{
                 background: 'rgba(255,255,255,0.92)',
