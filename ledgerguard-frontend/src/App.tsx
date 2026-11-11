@@ -1,30 +1,29 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import Register from './pages/Register';
-import Login from './pages/Login';
-import DashboardLayout from './components/DashboardLayout';
-import Dashboard from './pages/Dashboard';
-import ProtectedRoute from './components/ProtectedRoute';
-import BillingLedger from './pages/BillingLedger';
-import Analytics from './pages/Analytics';
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { ToastProvider } from './hooks/useToast'
+import DashboardLayout from './components/layout/DashboardLayout'
+import LandingPage from './pages/LandingPage'
+import Dashboard from './pages/Dashboard'
+import Invoices from './pages/Invoices'
+import Transactions from './pages/Transactions'
+import Analytics from './pages/Analytics'
+import { CustomersPage, NotificationsPage, SettingsPage } from './pages/Placeholder'
 
-function App() {
+export default function App() {
   return (
-    <Router>
+    <ToastProvider>
       <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<DashboardLayout />}>
-            <Route index element={<Dashboard />} />
-            <Route path="billing" element={<BillingLedger />} />
-            <Route path="analytics" element={<Analytics />} />
-            <Route path="settings" element={<div className="text-xl font-bold">Settings Coming Soon</div>} />
-          </Route>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/app" element={<DashboardLayout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="invoices" element={<Invoices />} />
+          <Route path="transactions" element={<Transactions />} />
+          <Route path="analytics" element={<Analytics />} />
+          <Route path="customers" element={<CustomersPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
         </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Router>
-  );
+    </ToastProvider>
+  )
 }
-
-export default App;
