@@ -2,6 +2,39 @@ import { Response } from "express";
 import { AuthRequest } from "../middlewares/authMiddleware";
 import { getTenantConnection } from "../config/dynamicDb";
 import invoiceSchema from "../models/Invoice";
+import { Worker } from "worker_threads";
+import path from "path";
+
+// ye worker setup karne ka.
+const runReportWorker = (data: {
+  overview: any;
+  monthlyAnalytics: any[];
+}): Promise<any> => {
+  return new Promise((resolve, reject) => {
+    const isTypeScript = __filename.endsWith(".ts");
+
+    const workerPath = path.resolve(
+      __dirname,
+      "../workers",
+      `reportWorker.${isTypeScript ? "ts" : "js"}`,
+    );
+
+    const worker = new Worker(workerPath, {
+      workerData: data,
+      ...(isTypeScript ? { execArgv: ["--import", "tsx"] } : {}),
+    });
+
+    worker.once("message", resolve);
+
+    worker.once("error", reject);
+
+    worker.once("exit", (code) => {
+      if (code !== 0) {
+        reject(new Error(`Report worker stopped with exit code ${code}`));
+      }
+    });
+  });
+};
 
 export const createInvoice = async (
   req: AuthRequest,
@@ -231,19 +264,31 @@ export const getAnalytics = async (
       },
     ]);
 
+    // workercode
+
+    const overview = result[0]?.overview[0] || {
+      totalInvoices: 0,
+      totalRevenue: 0,
+      paidRevenue: 0,
+      pendingAmount: 0,
+      paidInvoices: 0,
+      pendingInvoices: 0,
+    };
+
+    const monthlyAnalytics = result[0]?.monthlyAnalytics || [];
+
+    const reportMetrics = await runReportWorker({
+      overview,
+      monthlyAnalytics,
+    });
+
     res.status(200).json({
       success: true,
       tenantId,
-      overview: result[0]?.overview[0] || {
-        totalInvoices: 0,
-        totalRevenue: 0,
-        paidRevenue: 0,
-        pendingAmount: 0,
-        paidInvoices: 0,
-        pendingInvoices: 0,
-      },
-      monthlyAnalytics: result[0]?.monthlyAnalytics || [],
+      overview,
+      monthlyAnalytics,
       yearlyAnalytics: result[0]?.yearlyAnalytics || [],
+      reportMetrics,
     });
   } catch (error) {
     console.error("Analytics Error:", error);
