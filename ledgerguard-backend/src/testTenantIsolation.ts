@@ -49,14 +49,14 @@ const testIsolation = async (): Promise<void> => {
     await InvoiceA.create({
       clientName: 'Test Company A',
       amount: 100,
-      status: 'test',
+      status: 'pending',
       idempotencyKey: keyA,
     });
 
     await InvoiceB.create({
       clientName: 'Test Company B',
       amount: 200,
-      status: 'test',
+      status: 'pending',
       idempotencyKey: keyB,
     });
 
