@@ -295,3 +295,23 @@ export const getAnalytics = async (
     res.status(500).json({ message: "Error fetching analytics" });
   }
 };
+
+export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
+    
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
+
+    invoice.status = req.body.status; // 'paid' ya 'pending'
+    await invoice.save();
+
+    res.status(200).json(invoice);
+  } catch (error) {
+    res.status(500).json({ message: 'Error updating invoice' });
+  }
+};
