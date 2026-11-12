@@ -1,7 +1,7 @@
 import { io } from 'socket.io-client';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Plus, FileText, AlertCircle } from 'lucide-react';
+import { Plus, FileText, AlertCircle, CheckCircle } from 'lucide-react';
 
 const BillingLedger = () => {
     const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
@@ -72,6 +72,16 @@ const BillingLedger = () => {
         }
     };
 
+    const handleMarkAsPaid = async (id: string) => {
+        try {
+            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+            await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
+            fetchInvoices();
+        } catch (error) {
+            console.error('Error updating status', error);
+        }
+    };
+
     return (
         <div className="space-y-6 max-w-6xl mx-auto">
             <div className="flex justify-between items-center">
@@ -96,6 +106,7 @@ const BillingLedger = () => {
                             <th className="px-6 py-4 text-sm font-semibold text-gray-600">Amount</th>
                             <th className="px-6 py-4 text-sm font-semibold text-gray-600">Status</th>
                             <th className="px-6 py-4 text-sm font-semibold text-gray-600">Date</th>
+                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
@@ -118,6 +129,19 @@ const BillingLedger = () => {
                                     </td>
                                     <td className="px-6 py-4 text-gray-500 text-sm">
                                         {new Date(inv.createdAt).toLocaleDateString()}
+                                    </td>
+                                    <td className="px-6 py-4">
+                                        {inv.status === 'pending' ? (
+                                            <button
+                                                onClick={() => handleMarkAsPaid(inv._id)}
+                                                className="flex items-center gap-1 bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg text-xs font-semibold transition-all"
+                                            >
+                                                <CheckCircle size={14} />
+                                                Mark as Paid
+                                            </button>
+                                        ) : (
+                                            <span className="text-xs text-gray-400">Completed</span>
+                                        )}
                                     </td>
                                 </tr>
                             ))
