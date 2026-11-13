@@ -12,6 +12,8 @@ const BillingLedger = () => {
 
     const [clientName, setClientName] = useState('');
     const [amount, setAmount] = useState('');
+    const [searchTerm, setSearchTerm] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
 
     const fetchInvoices = async () => {
         try {
@@ -45,7 +47,7 @@ const BillingLedger = () => {
     const handleCreateInvoice = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMsg('');
-        setIsSubmitting(true); // Loading start
+        setIsSubmitting(true);
 
         const idempotencyKey = crypto.randomUUID();
 
@@ -68,7 +70,7 @@ const BillingLedger = () => {
                 setErrorMsg('Failed to connect. Please check internet.');
             }
         } finally {
-            setIsSubmitting(false); // Loading end
+            setIsSubmitting(false);
         }
     };
 
@@ -81,6 +83,13 @@ const BillingLedger = () => {
             console.error('Error updating status', error);
         }
     };
+
+    // Filter Logic: Jo bhi search ya dropdown mein select kiya hai, uske hisaab se data filter karega
+    const filteredInvoices = invoices.filter((inv) => {
+        const matchesSearch = inv.clientName.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
+        return matchesSearch && matchesStatus;
+    });
 
     return (
         <div className="space-y-6 max-w-6xl mx-auto">
@@ -98,6 +107,25 @@ const BillingLedger = () => {
                 </button>
             </div>
 
+            <div className="flex flex-col sm:flex-row gap-4 mb-4">
+                <input
+                    type="text"
+                    placeholder="Search by client name..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none w-full sm:w-72 text-sm"
+                />
+                <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white"
+                >
+                    <option value="all">All Statuses</option>
+                    <option value="paid">Paid Only</option>
+                    <option value="pending">Pending Only</option>
+                </select>
+            </div>
+
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="w-full text-left">
                     <thead className="bg-gray-50 border-b border-gray-200">
@@ -110,21 +138,25 @@ const BillingLedger = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
-                        {invoices.length === 0 ? (
+                        {filteredInvoices.length === 0 ? (
                             <tr>
-                                <td colSpan={4} className="px-6 py-10 text-center text-gray-500">
+                                <td colSpan={5} className="px-6 py-10 text-center text-gray-500">
                                     <FileText size={40} className="mx-auto text-gray-300 mb-2" />
-                                    No invoices found. Create your first one!
+                                    No invoices found.
                                 </td>
                             </tr>
                         ) : (
-                            invoices.map((inv) => (
+                            filteredInvoices.map((inv) => (
                                 <tr key={inv._id} className="hover:bg-gray-50">
                                     <td className="px-6 py-4 font-medium text-gray-800">{inv.clientName}</td>
                                     <td className="px-6 py-4 text-gray-600">${inv.amount.toFixed(2)}</td>
                                     <td className="px-6 py-4">
-                                        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
-                                            {inv.status}
+                                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                                            inv.status === 'paid' 
+                                                ? 'bg-green-100 text-green-700' 
+                                                : 'bg-amber-100 text-amber-700'
+                                        }`}>
+                                            {inv.status.toUpperCase()}
                                         </span>
                                     </td>
                                     <td className="px-6 py-4 text-gray-500 text-sm">
