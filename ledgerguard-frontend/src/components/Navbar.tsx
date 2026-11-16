@@ -1,10 +1,22 @@
-import { Bell, Search } from 'lucide-react';
+import { Bell, Search, UserCircle } from 'lucide-react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 const Navbar = () => {
   const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
   const userName = userInfo.name || 'Admin';
   const userRole = userInfo.role || 'Admin';
   const initial = userName.charAt(0).toUpperCase();
+  const [globalSearch, setGlobalSearch] = useState('');
+  const navigate = useNavigate();
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (globalSearch.trim()) {
+      // Redirect to billing page with search query
+      navigate(`/dashboard/billing?search=${encodeURIComponent(globalSearch)}`);
+    }
+  };
 
   return (
     <header
@@ -16,21 +28,25 @@ const Navbar = () => {
         boxShadow: '0 2px 16px rgba(66,103,212,0.07)',
       }}
     >
-      <div
-        className="flex items-center gap-2 px-3 py-2 rounded-xl flex-1 max-w-xs sm:max-w-sm lg:max-w-md md:ml-6"
-        style={{
-          background: '#f0f4ff',
-          border: '1.5px solid #d6e0f5',
-        }}
-      >
-        <Search size={16} style={{ color: '#7a8baa' }} />
-        <input
-          type="text"
-          placeholder="Search transactions, tenants..."
-          className="bg-transparent border-none outline-none w-full text-sm"
-          style={{ color: '#374263' }}
-        />
-      </div>
+      <form onSubmit={handleSearch} className="flex-1 max-w-xs sm:max-w-sm lg:max-w-md md:ml-6">
+        <div
+          className="flex items-center gap-2 px-3 py-2 rounded-xl"
+          style={{
+            background: '#f0f4ff',
+            border: '1.5px solid #d6e0f5',
+          }}
+        >
+          <Search size={16} style={{ color: '#7a8baa' }} />
+          <input
+            type="text"
+            placeholder="Search transactions, tenants..."
+            value={globalSearch}
+            onChange={(e) => setGlobalSearch(e.target.value)}
+            className="bg-transparent border-none outline-none w-full text-sm"
+            style={{ color: '#374263' }}
+          />
+        </div>
+      </form>
 
       <div className="flex items-center gap-4 ml-4">
         <button className="relative p-1" style={{ color: '#7a8baa' }}>
