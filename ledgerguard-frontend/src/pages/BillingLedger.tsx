@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
@@ -10,10 +11,14 @@ const BillingLedger = () => {
     const [errorMsg, setErrorMsg] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    // Search & Filter States
+    const [searchParams] = useSearchParams();
+    const initialSearch = searchParams.get('search') || '';
+    const [searchTerm, setSearchTerm] = useState(initialSearch);
+    const [statusFilter, setStatusFilter] = useState('all');
+
     const [clientName, setClientName] = useState('');
     const [amount, setAmount] = useState('');
-    const [searchTerm, setSearchTerm] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
 
     const fetchInvoices = async () => {
         try {
@@ -84,7 +89,7 @@ const BillingLedger = () => {
         }
     };
 
-    // Filter Logic: Jo bhi search ya dropdown mein select kiya hai, uske hisaab se data filter karega
+    // Filter Logic
     const filteredInvoices = invoices.filter((inv) => {
         const matchesSearch = inv.clientName.toLowerCase().includes(searchTerm.toLowerCase());
         const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
@@ -107,6 +112,7 @@ const BillingLedger = () => {
                 </button>
             </div>
 
+            {/* Search & Filter Bar */}
             <div className="flex flex-col sm:flex-row gap-4 mb-4">
                 <input
                     type="text"
