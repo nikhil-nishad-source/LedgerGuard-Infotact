@@ -315,3 +315,31 @@ export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Prom
     res.status(500).json({ message: 'Error updating invoice' });
   }
 };
+
+export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
+
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+
+    const invoice = await Invoice.findByIdAndDelete(req.params.id);
+
+    if (!invoice) {
+      res.status(404).json({ message: 'Invoice not found' });
+      return;
+    }
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`tenant_${tenantId}`).emit('invoice_deleted', invoice._id);
+    }
+
+    res.status(200).json({ message: 'Invoice deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting invoice' });
+  }
+};
+
+

@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Plus, FileText, AlertCircle, CheckCircle } from 'lucide-react';
+import { Plus, FileText, AlertCircle, CheckCircle, Trash2 } from 'lucide-react';
 
 const BillingLedger = () => {
     const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
@@ -41,6 +41,11 @@ const BillingLedger = () => {
 
         socket.on('invoice_created', (newInvoice) => {
             console.log('Real-time update received:', newInvoice);
+            fetchInvoices();
+        });
+
+        socket.on('invoice_deleted', (deletedId) => {
+            console.log('Invoice deleted real-time:', deletedId);
             fetchInvoices();
         });
 
@@ -86,6 +91,17 @@ const BillingLedger = () => {
             fetchInvoices();
         } catch (error) {
             console.error('Error updating status', error);
+        }
+    };
+
+    const handleDeleteInvoice = async (id: string) => {
+        if (!window.confirm('Are you sure you want to delete this invoice?')) return;
+        try {
+            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+            await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
+            fetchInvoices();
+        } catch (error) {
+            console.error('Error deleting invoice', error);
         }
     };
 
@@ -157,29 +173,38 @@ const BillingLedger = () => {
                                     <td className="px-6 py-4 font-medium text-gray-800">{inv.clientName}</td>
                                     <td className="px-6 py-4 text-gray-600">${inv.amount.toFixed(2)}</td>
                                     <td className="px-6 py-4">
-                                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                                            inv.status === 'paid' 
-                                                ? 'bg-green-100 text-green-700' 
+                                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${inv.status === 'paid'
+                                                ? 'bg-green-100 text-green-700'
                                                 : 'bg-amber-100 text-amber-700'
-                                        }`}>
+                                            }`}>
                                             {inv.status.toUpperCase()}
                                         </span>
                                     </td>
                                     <td className="px-6 py-4 text-gray-500 text-sm">
                                         {new Date(inv.createdAt).toLocaleDateString()}
                                     </td>
-                                    <td className="px-6 py-4">
-                                        {inv.status === 'pending' ? (
+                                                                        <td className="px-6 py-4">
+                                        <div className="flex items-center gap-2">
+                                            {inv.status === 'pending' ? (
+                                                <button
+                                                    onClick={() => handleMarkAsPaid(inv._id)}
+                                                    className="flex items-center gap-1 bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg text-xs font-semibold transition-all"
+                                                >
+                                                    <CheckCircle size={14} />
+                                                    Mark as Paid
+                                                </button>
+                                            ) : (
+                                                <span className="text-xs text-gray-400">Completed</span>
+                                            )}
+                                            
                                             <button
-                                                onClick={() => handleMarkAsPaid(inv._id)}
-                                                className="flex items-center gap-1 bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg text-xs font-semibold transition-all"
+                                                onClick={() => handleDeleteInvoice(inv._id)}
+                                                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                                                title="Delete Invoice"
                                             >
-                                                <CheckCircle size={14} />
-                                                Mark as Paid
+                                                <Trash2 size={16} />
                                             </button>
-                                        ) : (
-                                            <span className="text-xs text-gray-400">Completed</span>
-                                        )}
+                                        </div>
                                     </td>
                                 </tr>
                             ))
