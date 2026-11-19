@@ -143,6 +143,33 @@ const Dashboard = () => {
           );
         })}
       </div>
+
+            {/* Quick Stats Banner (Worker Thread Metrics) */}
+      <div
+        className="rounded-2xl px-6 py-5 sm:px-8 mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        style={{
+          background: 'rgba(255,255,255,0.92)',
+          border: '1.5px solid rgba(214,224,245,0.8)',
+          boxShadow: '0 4px 20px rgba(66,103,212,0.08)',
+        }}
+      >
+        <div>
+          <p className="text-xs font-semibold tracking-widest uppercase mb-1" style={{ color: '#3b5fe2' }}>
+            Performance Metrics
+          </p>
+          <p className="text-lg font-bold" style={{ color: '#1a2340' }}>
+            Avg Invoice Value: <span className="text-blue-600">${analyticsData.reportMetrics.averageInvoiceValue.toFixed(2)}</span>
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-semibold tracking-widest uppercase mb-1" style={{ color: '#3b5fe2' }}>
+            Success Rate
+          </p>
+          <p className="text-lg font-bold" style={{ color: '#1a2340' }}>
+            Paid Rate: <span className="text-green-600">{analyticsData.reportMetrics.paidRate.toFixed(1)}%</span>
+          </p>
+        </div>
+      </div>
     </div>
   );
 };
