@@ -4,12 +4,38 @@ import { getTenantConnection } from "../config/dynamicDb";
 import invoiceSchema from "../models/Invoice";
 import { Worker } from "worker_threads";
 import path from "path";
+import { acquireLock, releaseLock } from "../utils/redisLock";
+import { performance } from "perf_hooks";
+
+interface InvoiceOverview {
+  totalInvoices: number;
+  totalRevenue: number;
+  paidRevenue: number;
+  pendingAmount: number;
+  paidInvoices: number;
+  pendingInvoices: number;
+}
+
+interface MonthlyAnalytics {
+  _id: string;
+  totalInvoices: number;
+  totalRevenue: number;
+  paidRevenue: number;
+  pendingAmount: number;
+}
+
+interface ReportMetrics {
+  averageInvoiceValue: number;
+  paidRate: number;
+  monthlyGrowth: number;
+}
 
 // ye worker setup karne ka.
+
 const runReportWorker = (data: {
-  overview: any;
-  monthlyAnalytics: any[];
-}): Promise<any> => {
+  overview: InvoiceOverview;
+  monthlyAnalytics: MonthlyAnalytics[];
+}): Promise<ReportMetrics> => {
   return new Promise((resolve, reject) => {
     const isTypeScript = __filename.endsWith(".ts");
 
@@ -24,7 +50,9 @@ const runReportWorker = (data: {
       ...(isTypeScript ? { execArgv: ["--import", "tsx"] } : {}),
     });
 
-    worker.once("message", resolve);
+    worker.once("message", (message: ReportMetrics) => {
+      resolve(message);
+    });
 
     worker.once("error", reject);
 
@@ -47,61 +75,141 @@ export const createInvoice = async (
     res.status(400).json({ message: "Tenant missing" });
     return;
   }
-  if (!idempotencyKey) {
-    res.status(400).json({ message: "Idempotency key is required" });
+
+  if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) {
+    res.status(400).json({
+      message: "Idempotency key is required",
+    });
     return;
   }
 
-  const db = await getTenantConnection(tenantId);
-  const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+  // Acquire a distributed lock for this tenant and transaction.
+  const lockKey = `ledgerguard:invoice:${tenantId}:${idempotencyKey}`;
 
-  const session = await db.startSession();
-  session.startTransaction();
+  let lock;
 
   try {
-    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(
-      session,
-    );
+    lock = await acquireLock(lockKey);
+  } catch (error: unknown) {
+    console.error("Redis lock error:", error);
 
-    if (existingInvoice) {
-      await session.abortTransaction();
-      session.endSession();
-      res.status(409).json({
-        message:
-          "Duplicate transaction detected. This invoice was already created.",
-      });
-      return;
-    }
-
-    const newInvoice = new Invoice({
-      clientName,
-      amount,
-      status: "pending",
-      idempotencyKey,
+    res.status(503).json({
+      message:
+        "Transaction service temporarily unavailable. Redis lock could not be acquired.",
     });
+    return;
+  }
 
-    await newInvoice.save({ session });
+  if (!lock) {
+    res.status(409).json({
+      message: "This transaction is already being processed. Please try again.",
+    });
+    return;
+  }
 
-    await session.commitTransaction();
-    session.endSession();
+  try {
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const io = req.app.get("io");
-    if (io) {
-      io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
-    }
+    const session = await db.startSession();
 
-    res.status(201).json(newInvoice);
-  } catch (error: any) {
-    await session.abortTransaction();
-    session.endSession();
+    try {
+      session.startTransaction();
 
-    if (error.code === 11000) {
-      res.status(409).json({
-        message: "Duplicate transaction detected by Database constraint.",
+      const existingInvoice = await Invoice.findOne({
+        idempotencyKey,
+      }).session(session);
+
+      if (existingInvoice) {
+        await session.abortTransaction();
+
+        res.status(409).json({
+          message:
+            "Duplicate transaction detected. This invoice was already created.",
+        });
+        return;
+      }
+
+      const newInvoice = new Invoice({
+        clientName,
+        amount,
+        status: "pending",
+        idempotencyKey,
       });
-      return;
+
+      await newInvoice.save({ session });
+
+      await session.commitTransaction();
+
+      const io = req.app.get("io");
+
+      if (io) {
+        io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
+      }
+
+      res.status(201).json(newInvoice);
+    } catch (error: unknown) {
+      let rollbackConfirmed = false;
+
+      try {
+        if (session.inTransaction()) {
+          await session.abortTransaction();
+          rollbackConfirmed = true;
+        }
+      } catch (rollbackError: unknown) {
+        console.error("Transaction rollback error:", rollbackError);
+      }
+
+      const isDuplicateKeyError =
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000;
+
+      if (isDuplicateKeyError) {
+        res.status(409).json({
+          message: "Duplicate transaction detected by database constraint.",
+          rollbackStatus: rollbackConfirmed
+            ? "ROLLED_BACK"
+            : "ROLLBACK_NOT_CONFIRMED",
+        });
+        return;
+      }
+
+      console.error("Invoice creation error:", error);
+
+      res.status(500).json({
+        message: rollbackConfirmed
+          ? "Invoice creation failed. Transaction rolled back successfully."
+          : "Invoice creation failed. Transaction rollback could not be confirmed.",
+        rollbackStatus: rollbackConfirmed
+          ? "ROLLED_BACK"
+          : "ROLLBACK_NOT_CONFIRMED",
+      });
+    } finally {
+      await session.endSession();
     }
-    res.status(500).json({ message: "Error creating invoice" });
+  } catch (error: unknown) {
+    console.error("Invoice service error:", error);
+
+    if (!res.headersSent) {
+      res.status(500).json({
+        message: "Unable to process invoice transaction.",
+      });
+    }
+  } finally {
+    // Release only the lock owned by this request.
+    try {
+      const released = await releaseLock(lock);
+
+      if (!released) {
+        console.warn(
+          "Redis lock was not released. It will expire automatically.",
+        );
+      }
+    } catch (error: unknown) {
+      console.error("Redis lock release error:", error);
+    }
   }
 };
 
@@ -111,6 +219,7 @@ export const getInvoices = async (
 ): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
+
     if (!tenantId) {
       res.status(400).json({ message: "Tenant missing" });
       return;
@@ -119,9 +228,20 @@ export const getInvoices = async (
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const invoices = await Invoice.find({}).sort({ createdAt: -1 });
+    // Measure only the database query execution time.
+    const queryStart = performance.now();
+
+    const invoices = await Invoice.find({}).sort({ createdAt: -1 }).exec();
+
+    const queryTime = performance.now() - queryStart;
+
+    res.setHeader("X-DB-Query-Time-ms", queryTime.toFixed(3));
+
+    console.log(`Invoice DB Query Time: ${queryTime.toFixed(3)} ms`);
+
     res.status(200).json(invoices);
-  } catch (error) {
+  } catch (error: unknown) {
+    console.error("Get invoices error:", error);
     res.status(500).json({ message: "Error fetching invoices" });
   }
 };
@@ -266,7 +386,7 @@ export const getAnalytics = async (
 
     // workercode
 
-    const overview = result[0]?.overview[0] || {
+    const overview: InvoiceOverview = result[0]?.overview[0] || {
       totalInvoices: 0,
       totalRevenue: 0,
       paidRevenue: 0,
@@ -296,22 +416,82 @@ export const getAnalytics = async (
   }
 };
 
-export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Promise<void> => {
+export const updateInvoiceStatus = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
+  const tenantId = req.user?.tenantId;
+
+  if (!tenantId) {
+    res.status(400).json({ message: "Tenant missing" });
+    return;
+  }
+
+  const { status } = req.body;
+
+  if (status !== "paid" && status !== "pending") {
+    res.status(400).json({
+      message: "Invalid invoice status",
+    });
+    return;
+  }
+
+  let session;
+
   try {
-    const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-    
     const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const invoice = await Invoice.findById(req.params.id);
-    if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
+    session = await db.startSession();
+    session.startTransaction();
 
-    invoice.status = req.body.status; // 'paid' ya 'pending'
-    await invoice.save();
+    const invoice = await Invoice.findById(req.params.id).session(session);
 
-    res.status(200).json(invoice);
-  } catch (error) {
-    res.status(500).json({ message: 'Error updating invoice' });
+    if (!invoice) {
+      await session.abortTransaction();
+
+      res.status(404).json({
+        message: "Invoice not found",
+        rollbackStatus: "ROLLED_BACK",
+      });
+      return;
+    }
+
+    invoice.status = status;
+    await invoice.save({ session });
+
+    await session.commitTransaction();
+
+    res.status(200).json({
+      message: "Invoice status updated successfully",
+      invoice,
+      rollbackStatus: "NOT_REQUIRED",
+    });
+  } catch (error: unknown) {
+    let rollbackConfirmed = false;
+
+    if (session?.inTransaction()) {
+      try {
+        await session.abortTransaction();
+        rollbackConfirmed = true;
+      } catch (rollbackError: unknown) {
+        console.error("Status update rollback error:", rollbackError);
+      }
+    }
+
+    console.error("Invoice status update error:", error);
+
+    res.status(500).json({
+      message: rollbackConfirmed
+        ? "Payment status update failed. Transaction rolled back successfully."
+        : "Payment status update failed. Rollback could not be confirmed.",
+      rollbackStatus: rollbackConfirmed
+        ? "ROLLED_BACK"
+        : "ROLLBACK_NOT_CONFIRMED",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
