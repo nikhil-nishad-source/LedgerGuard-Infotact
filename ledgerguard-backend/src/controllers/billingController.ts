@@ -1,4 +1,5 @@
 import { Response } from "express";
+import mongoose, { ClientSession } from "mongoose";
 import { AuthRequest } from "../middlewares/authMiddleware";
 import { getTenantConnection } from "../config/dynamicDb";
 import invoiceSchema from "../models/Invoice";
@@ -41,31 +42,51 @@ export const createInvoice = async (
   res: Response,
 ): Promise<void> => {
   const tenantId = req.user?.tenantId;
-  const { clientName, amount, idempotencyKey } = req.body;
 
   if (!tenantId) {
     res.status(400).json({ message: "Tenant missing" });
     return;
   }
-  if (!idempotencyKey) {
-    res.status(400).json({ message: "Idempotency key is required" });
+  const body: unknown = req.body;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    !("clientName" in body) ||
+    !("amount" in body) ||
+    !("idempotencyKey" in body)
+  ) {
+    res.status(400).json({ message: "Invalid invoice details" });
     return;
   }
 
-  const db = await getTenantConnection(tenantId);
-  const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+  const { clientName, amount, idempotencyKey } = body;
+  if (
+    typeof clientName !== "string" ||
+    !clientName.trim() ||
+    typeof amount !== "number" ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    typeof idempotencyKey !== "string" ||
+    !idempotencyKey.trim()
+  ) {
+    res.status(400).json({ message: "Invalid invoice details" });
+    return;
+  }
 
-  const session = await db.startSession();
-  session.startTransaction();
+  let session: ClientSession | undefined;
 
   try {
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+    session = await db.startSession();
+    session.startTransaction();
+
     const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(
       session,
     );
 
     if (existingInvoice) {
-      await session.abortTransaction();
-      session.endSession();
       res.status(409).json({
         message:
           "Duplicate transaction detected. This invoice was already created.",
@@ -83,7 +104,6 @@ export const createInvoice = async (
     await newInvoice.save({ session });
 
     await session.commitTransaction();
-    session.endSession();
 
     const io = req.app.get("io");
     if (io) {
@@ -91,17 +111,35 @@ export const createInvoice = async (
     }
 
     res.status(201).json(newInvoice);
-  } catch (error: any) {
-    await session.abortTransaction();
-    session.endSession();
-
-    if (error.code === 11000) {
+  } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === 11000
+    ) {
       res.status(409).json({
         message: "Duplicate transaction detected by Database constraint.",
       });
       return;
     }
     res.status(500).json({ message: "Error creating invoice" });
+  } finally {
+    if (session) {
+      try {
+        if (session.inTransaction()) {
+          await session.abortTransaction();
+        }
+      } catch (cleanupError) {
+        console.error("Error aborting invoice transaction:", cleanupError);
+      }
+
+      try {
+        await session.endSession();
+      } catch (cleanupError) {
+        console.error("Error ending invoice session:", cleanupError);
+      }
+    }
   }
 };
 
@@ -299,16 +337,58 @@ export const getAnalytics = async (
 export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-    
+    if (!tenantId) {
+      res.status(400).json({ message: 'Tenant missing' });
+      return;
+    }
+
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      res.status(400).json({ message: 'Invalid invoice ID' });
+      return;
+    }
+
+    const body: unknown = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      res.status(400).json({ message: 'Invalid request body' });
+      return;
+    }
+
+    const fields = Object.keys(body);
+    const unsupportedFields = fields.filter((field) => field !== 'status');
+    if (unsupportedFields.length > 0) {
+      res.status(400).json({
+        message: 'Unsupported invoice field',
+        fields: unsupportedFields,
+      });
+      return;
+    }
+
+    if (fields.length !== 1 || !('status' in body)) {
+      res.status(400).json({ message: 'Invalid request body: status is required' });
+      return;
+    }
+
+    if (body.status !== 'pending' && body.status !== 'paid') {
+      res.status(400).json({ message: 'Invalid invoice status' });
+      return;
+    }
+
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
 
     const invoice = await Invoice.findById(req.params.id);
-    if (!invoice) { res.status(404).json({ message: 'Invoice not found' }); return; }
+    if (!invoice) {
+      res.status(404).json({ message: 'Invoice not found' });
+      return;
+    }
 
-    invoice.status = req.body.status; // 'paid' ya 'pending'
+    invoice.status = body.status;
     await invoice.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`tenant_${tenantId}`).emit('invoice_updated', invoice);
+    }
 
     res.status(200).json(invoice);
   } catch (error) {
@@ -320,6 +400,11 @@ export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<vo
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
+
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      res.status(400).json({ message: 'Invalid invoice ID' });
+      return;
+    }
 
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
@@ -341,5 +426,3 @@ export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<vo
     res.status(500).json({ message: 'Error deleting invoice' });
   }
 };
-
-
