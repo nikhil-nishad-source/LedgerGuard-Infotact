@@ -1,13 +1,20 @@
-const API_URL = "http://localhost:5000/api/billing/";
-const TOKEN = process.env.BENCHMARK_TOKEN;
+import "dotenv/config";
+
+const API_URL: string = "http://localhost:5000/api/billing/";
+const TOKEN: string | undefined = process.env.BENCHMARK_TOKEN;
 
 if (!TOKEN) {
   throw new Error("Set BENCHMARK_TOKEN before running the test.");
 }
 
-const idempotencyKey = `concurrency-${Date.now()}`;
+const idempotencyKey: string = `concurrency-${Date.now()}`;
 
-const sendRequest = async (clientName: string) => {
+interface InvoiceResponse {
+  status: number;
+  body: unknown;
+}
+
+const sendRequest = async (clientName: string): Promise<InvoiceResponse> => {
   const response = await fetch(API_URL, {
     method: "POST",
     headers: {
@@ -27,7 +34,7 @@ const sendRequest = async (clientName: string) => {
   };
 };
 
-const runTest = async () => {
+const runTest = async (): Promise<void> => {
   console.log("Sending two simultaneous invoice requests...");
 
   const results = await Promise.all([
