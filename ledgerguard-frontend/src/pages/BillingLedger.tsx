@@ -5,6 +5,9 @@ import axios from 'axios';
 import { Plus, FileText, AlertCircle, CheckCircle, Trash2 } from 'lucide-react';
 
 const BillingLedger = () => {
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [totalInvoices, setTotalInvoices] = useState(0);
     const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
     const [invoices, setInvoices] = useState<any[]>([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -20,18 +23,24 @@ const BillingLedger = () => {
     const [clientName, setClientName] = useState('');
     const [amount, setAmount] = useState('');
 
-    const fetchInvoices = async () => {
+    const fetchInvoices = async (page = 1) => {
         try {
             const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-            const { data } = await axios.get('http://localhost:5000/api/billing', config);
-            setInvoices(data);
+            const { data } = await axios.get(
+                `http://localhost:5000/api/billing?page=${page}&limit=10`,
+                config
+            );
+            setInvoices(data.invoices);
+            setCurrentPage(data.pagination.currentPage);
+            setTotalPages(data.pagination.totalPages);
+            setTotalInvoices(data.pagination.totalInvoices);
         } catch (error) {
             console.error('Error fetching invoices', error);
         }
     };
 
     useEffect(() => {
-        fetchInvoices();
+        fetchInvoices(1); // Start with page 1
 
         const socket = io('http://localhost:5000', {
             auth: {
@@ -41,12 +50,12 @@ const BillingLedger = () => {
 
         socket.on('invoice_created', (newInvoice) => {
             console.log('Real-time update received:', newInvoice);
-            fetchInvoices();
+            fetchInvoices(currentPage);
         });
 
         socket.on('invoice_deleted', (deletedId) => {
             console.log('Invoice deleted real-time:', deletedId);
-            fetchInvoices();
+            fetchInvoices(currentPage);
         });
 
         return () => {
@@ -72,7 +81,7 @@ const BillingLedger = () => {
             setIsModalOpen(false);
             setClientName('');
             setAmount('');
-            fetchInvoices();
+            fetchInvoices(1); // Naya invoice banne ke baad page 1 par jao
         } catch (error: any) {
             if (error.response && error.response.status === 409) {
                 setErrorMsg(error.response.data.message);
@@ -88,7 +97,7 @@ const BillingLedger = () => {
         try {
             const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
             await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
-            fetchInvoices();
+            fetchInvoices(currentPage); // Current page par hi raho
         } catch (error) {
             console.error('Error updating status', error);
         }
@@ -99,13 +108,13 @@ const BillingLedger = () => {
         try {
             const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
             await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
-            fetchInvoices();
+            fetchInvoices(currentPage); // Current page par hi raho
         } catch (error) {
             console.error('Error deleting invoice', error);
         }
     };
 
-    // Filter Logic
+    // Filter Logic (Client-side filters on current page data)
     const filteredInvoices = invoices.filter((inv) => {
         const matchesSearch = inv.clientName.toLowerCase().includes(searchTerm.toLowerCase());
         const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
@@ -174,8 +183,8 @@ const BillingLedger = () => {
                                     <td className="px-6 py-4 text-gray-600">${inv.amount.toFixed(2)}</td>
                                     <td className="px-6 py-4">
                                         <span className={`px-3 py-1 rounded-full text-xs font-semibold ${inv.status === 'paid'
-                                                ? 'bg-green-100 text-green-700'
-                                                : 'bg-amber-100 text-amber-700'
+                                            ? 'bg-green-100 text-green-700'
+                                            : 'bg-amber-100 text-amber-700'
                                             }`}>
                                             {inv.status.toUpperCase()}
                                         </span>
@@ -183,7 +192,7 @@ const BillingLedger = () => {
                                     <td className="px-6 py-4 text-gray-500 text-sm">
                                         {new Date(inv.createdAt).toLocaleDateString()}
                                     </td>
-                                                                        <td className="px-6 py-4">
+                                    <td className="px-6 py-4">
                                         <div className="flex items-center gap-2">
                                             {inv.status === 'pending' ? (
                                                 <button
@@ -196,7 +205,7 @@ const BillingLedger = () => {
                                             ) : (
                                                 <span className="text-xs text-gray-400">Completed</span>
                                             )}
-                                            
+
                                             <button
                                                 onClick={() => handleDeleteInvoice(inv._id)}
                                                 className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
@@ -211,6 +220,40 @@ const BillingLedger = () => {
                         )}
                     </tbody>
                 </table>
+
+                {/* Pagination Controls */}
+                <div className="flex flex-col sm:flex-row justify-between items-center px-6 py-4 border-t border-gray-200 bg-gray-50 gap-4">
+                    <div className="text-sm text-gray-600">
+                        Showing <span className="font-semibold">{invoices.length}</span> of{' '}
+                        <span className="font-semibold">{totalInvoices}</span> invoices
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => fetchInvoices(currentPage - 1)}
+                            disabled={currentPage === 1}
+                            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${currentPage === 1
+                                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-100'
+                                }`}
+                        >
+                            Previous
+                        </button>
+                        <span className="text-sm text-gray-600">
+                            Page <span className="font-semibold">{currentPage}</span> of{' '}
+                            <span className="font-semibold">{totalPages}</span>
+                        </span>
+                        <button
+                            onClick={() => fetchInvoices(currentPage + 1)}
+                            disabled={currentPage === totalPages || totalPages === 0}
+                            className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${currentPage === totalPages || totalPages === 0
+                                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                : 'bg-blue-600 text-white hover:bg-blue-700'
+                                }`}
+                        >
+                            Next
+                        </button>
+                    </div>
+                </div>
             </div>
 
             {isModalOpen && (
