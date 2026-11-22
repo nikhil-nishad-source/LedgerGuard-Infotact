@@ -10,7 +10,6 @@ import {
   releaseLock,
   RedisLock,
 } from "../utils/redisLock";
-import { performance } from "perf_hooks";
 
 interface InvoiceOverview {
   totalInvoices: number;
@@ -43,24 +42,19 @@ const runReportWorker = (data: {
 }): Promise<ReportMetrics> => {
   return new Promise((resolve, reject) => {
     const isTypeScript = __filename.endsWith(".ts");
-
     const workerPath = path.resolve(
       __dirname,
       "../workers",
       `reportWorker.${isTypeScript ? "ts" : "js"}`,
     );
-
     const worker = new Worker(workerPath, {
       workerData: data,
       ...(isTypeScript ? { execArgv: ["--import", "tsx"] } : {}),
     });
-
     worker.once("message", (message: ReportMetrics) => {
       resolve(message);
     });
-
     worker.once("error", reject);
-
     worker.once("exit", (code) => {
       if (code !== 0) {
         reject(new Error(`Report worker stopped with exit code ${code}`));
@@ -231,89 +225,49 @@ export const createInvoice = async (
 export const getInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-
-    const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
-
-    // Pagination Parameters
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    // Total Count (for calculating total pages)
-    const totalInvoices = await Invoice.countDocuments({});
-    const totalPages = Math.ceil(totalInvoices / limit);
-
-    // Fetch Paginated Data
-    const invoices = await Invoice.find({})
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    res.status(200).json({
-      invoices,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalInvoices,
-        limit
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ message: 'Error fetching invoices' });
-  }
-};
-
-export const getAnalytics = async (
-  req: AuthRequest,
-  res: Response,
-): Promise<void> => {
-  try {
-    const tenantId = req.user?.tenantId;
-
     if (!tenantId) {
       res.status(400).json({ message: "Tenant missing" });
       return;
     }
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+    const invoices = await Invoice.find({}).sort({ createdAt: -1 });
+    res.status(200).json(invoices);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching invoices" });
+  }
+};
 
+export const getAnalytics = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) {
+      res.status(400).json({ message: "Tenant missing" });
+      return;
+    }
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
     const result = await Invoice.aggregate([
       {
         $facet: {
-          // Overall invoice statistics
           overview: [
             {
               $group: {
                 _id: null,
-
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
-
                 paidInvoices: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, 1, 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, 1, 0] },
                 },
-
                 pendingInvoices: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, 1, 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
                 },
               },
             },
@@ -329,71 +283,35 @@ export const getAnalytics = async (
               },
             },
           ],
-
-          // Monthly invoice statistics
           monthlyAnalytics: [
-            {
-              $match: {
-                createdAt: { $type: "date" },
-              },
-            },
+            { $match: { createdAt: { $type: "date" } } },
             {
               $group: {
-                _id: {
-                  $dateToString: {
-                    format: "%Y-%m",
-                    date: "$createdAt",
-                  },
-                },
-
+                _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
               },
             },
             { $sort: { _id: 1 } },
           ],
-
-          // Yearly invoice statistics
           yearlyAnalytics: [
-            {
-              $match: {
-                createdAt: { $type: "date" },
-              },
-            },
+            { $match: { createdAt: { $type: "date" } } },
             {
               $group: {
-                _id: {
-                  $dateToString: {
-                    format: "%Y",
-                    date: "$createdAt",
-                  },
-                },
-
+                _id: { $dateToString: { format: "%Y", date: "$createdAt" } },
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
               },
             },
@@ -403,9 +321,7 @@ export const getAnalytics = async (
       },
     ]);
 
-    // workercode
-
-    const overview: InvoiceOverview = result[0]?.overview[0] || {
+    const overview = result[0]?.overview[0] || {
       totalInvoices: 0,
       totalRevenue: 0,
       paidRevenue: 0,
@@ -413,13 +329,8 @@ export const getAnalytics = async (
       paidInvoices: 0,
       pendingInvoices: 0,
     };
-
     const monthlyAnalytics = result[0]?.monthlyAnalytics || [];
-
-    const reportMetrics = await runReportWorker({
-      overview,
-      monthlyAnalytics,
-    });
+    const reportMetrics = await runReportWorker({ overview, monthlyAnalytics });
 
     res.status(200).json({
       success: true,
@@ -547,22 +458,15 @@ export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
-
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
     const invoice = await Invoice.findByIdAndDelete(req.params.id);
-
-    if (!invoice) {
-      res.status(404).json({ message: 'Invoice not found' });
-      return;
-    }
-
-    const io = req.app.get('io');
+    if (!invoice) { res.status(404).json({ message: "Invoice not found" }); return; }
+    const io = req.app.get("io");
     if (io) {
-      io.to(`tenant_${tenantId}`).emit('invoice_deleted', invoice._id);
+      io.to(`tenant_${tenantId}`).emit("invoice_deleted", invoice._id);
     }
-
-    res.status(200).json({ message: 'Invoice deleted successfully' });
+    res.status(200).json({ message: "Invoice deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting invoice' });
+    res.status(500).json({ message: "Error deleting invoice" });
   }
 };
