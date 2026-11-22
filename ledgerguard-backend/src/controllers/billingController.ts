@@ -4,58 +4,24 @@ import { getTenantConnection } from "../config/dynamicDb";
 import invoiceSchema from "../models/Invoice";
 import { Worker } from "worker_threads";
 import path from "path";
-import { acquireLock, releaseLock } from "../utils/redisLock";
-import { performance } from "perf_hooks";
-
-interface InvoiceOverview {
-  totalInvoices: number;
-  totalRevenue: number;
-  paidRevenue: number;
-  pendingAmount: number;
-  paidInvoices: number;
-  pendingInvoices: number;
-}
-
-interface MonthlyAnalytics {
-  _id: string;
-  totalInvoices: number;
-  totalRevenue: number;
-  paidRevenue: number;
-  pendingAmount: number;
-}
-
-interface ReportMetrics {
-  averageInvoiceValue: number;
-  paidRate: number;
-  monthlyGrowth: number;
-}
-
-// ye worker setup karne ka.
 
 const runReportWorker = (data: {
-  overview: InvoiceOverview;
-  monthlyAnalytics: MonthlyAnalytics[];
-}): Promise<ReportMetrics> => {
+  overview: any;
+  monthlyAnalytics: any[];
+}): Promise<any> => {
   return new Promise((resolve, reject) => {
     const isTypeScript = __filename.endsWith(".ts");
-
     const workerPath = path.resolve(
       __dirname,
       "../workers",
       `reportWorker.${isTypeScript ? "ts" : "js"}`,
     );
-
     const worker = new Worker(workerPath, {
       workerData: data,
       ...(isTypeScript ? { execArgv: ["--import", "tsx"] } : {}),
     });
-
-    worker.once("message", (message: ReportMetrics) => {
-      resolve(message);
-    });
-
+    worker.once("message", resolve);
     worker.once("error", reject);
-
     worker.once("exit", (code) => {
       if (code !== 0) {
         reject(new Error(`Report worker stopped with exit code ${code}`));
@@ -64,10 +30,7 @@ const runReportWorker = (data: {
   });
 };
 
-export const createInvoice = async (
-  req: AuthRequest,
-  res: Response,
-): Promise<void> => {
+export const createInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
   const tenantId = req.user?.tenantId;
   const { clientName, amount, idempotencyKey } = req.body;
 
@@ -75,230 +38,118 @@ export const createInvoice = async (
     res.status(400).json({ message: "Tenant missing" });
     return;
   }
-
-  if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) {
-    res.status(400).json({
-      message: "Idempotency key is required",
-    });
+  if (!idempotencyKey) {
+    res.status(400).json({ message: "Idempotency key is required" });
     return;
   }
 
-  // Acquire a distributed lock for this tenant and transaction.
-  const lockKey = `ledgerguard:invoice:${tenantId}:${idempotencyKey}`;
+  const db = await getTenantConnection(tenantId);
+  const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-  let lock;
+  const session = await db.startSession();
+  session.startTransaction();
 
   try {
-    lock = await acquireLock(lockKey);
-  } catch (error: unknown) {
-    console.error("Redis lock error:", error);
+    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(session);
 
-    res.status(503).json({
-      message:
-        "Transaction service temporarily unavailable. Redis lock could not be acquired.",
+    if (existingInvoice) {
+      await session.abortTransaction();
+      session.endSession();
+      res.status(409).json({
+        message: "Duplicate transaction detected. This invoice was already created.",
+        rollbackStatus: "ROLLED_BACK",
+      });
+      return;
+    }
+
+    const newInvoice = new Invoice({
+      clientName,
+      amount,
+      status: "pending",
+      idempotencyKey,
     });
-    return;
-  }
 
-  if (!lock) {
-    res.status(409).json({
-      message: "This transaction is already being processed. Please try again.",
+    await newInvoice.save({ session });
+
+    await session.commitTransaction();
+    session.endSession();
+
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
+    }
+
+    res.status(201).json(newInvoice);
+  } catch (error: any) {
+    let rollbackConfirmed = false;
+    try {
+      await session.abortTransaction();
+      rollbackConfirmed = true;
+    } catch (rollbackError) {
+      console.error("Rollback error:", rollbackError);
+    }
+    session.endSession();
+
+    if (error.code === 11000) {
+      res.status(409).json({
+        message: "Duplicate transaction detected by Database constraint.",
+        rollbackStatus: rollbackConfirmed ? "ROLLED_BACK" : "ROLLBACK_NOT_CONFIRMED",
+      });
+      return;
+    }
+    res.status(500).json({
+      message: "Invoice creation failed.",
+      rollbackStatus: rollbackConfirmed ? "ROLLED_BACK" : "ROLLBACK_NOT_CONFIRMED",
     });
-    return;
-  }
-
-  try {
-    const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
-
-    const session = await db.startSession();
-
-    try {
-      session.startTransaction();
-
-      const existingInvoice = await Invoice.findOne({
-        idempotencyKey,
-      }).session(session);
-
-      if (existingInvoice) {
-        await session.abortTransaction();
-
-        res.status(409).json({
-          message:
-            "Duplicate transaction detected. This invoice was already created.",
-        });
-        return;
-      }
-
-      const newInvoice = new Invoice({
-        clientName,
-        amount,
-        status: "pending",
-        idempotencyKey,
-      });
-
-      await newInvoice.save({ session });
-
-      await session.commitTransaction();
-
-      const io = req.app.get("io");
-
-      if (io) {
-        io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
-      }
-
-      res.status(201).json(newInvoice);
-    } catch (error: unknown) {
-      let rollbackConfirmed = false;
-
-      try {
-        if (session.inTransaction()) {
-          await session.abortTransaction();
-          rollbackConfirmed = true;
-        }
-      } catch (rollbackError: unknown) {
-        console.error("Transaction rollback error:", rollbackError);
-      }
-
-      const isDuplicateKeyError =
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === 11000;
-
-      if (isDuplicateKeyError) {
-        res.status(409).json({
-          message: "Duplicate transaction detected by database constraint.",
-          rollbackStatus: rollbackConfirmed
-            ? "ROLLED_BACK"
-            : "ROLLBACK_NOT_CONFIRMED",
-        });
-        return;
-      }
-
-      console.error("Invoice creation error:", error);
-
-      res.status(500).json({
-        message: rollbackConfirmed
-          ? "Invoice creation failed. Transaction rolled back successfully."
-          : "Invoice creation failed. Transaction rollback could not be confirmed.",
-        rollbackStatus: rollbackConfirmed
-          ? "ROLLED_BACK"
-          : "ROLLBACK_NOT_CONFIRMED",
-      });
-    } finally {
-      await session.endSession();
-    }
-  } catch (error: unknown) {
-    console.error("Invoice service error:", error);
-
-    if (!res.headersSent) {
-      res.status(500).json({
-        message: "Unable to process invoice transaction.",
-      });
-    }
-  } finally {
-    // Release only the lock owned by this request.
-    try {
-      const released = await releaseLock(lock);
-
-      if (!released) {
-        console.warn(
-          "Redis lock was not released. It will expire automatically.",
-        );
-      }
-    } catch (error: unknown) {
-      console.error("Redis lock release error:", error);
-    }
   }
 };
 
 export const getInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-
-    const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
-
-    // Pagination Parameters
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
-
-    // Total Count (for calculating total pages)
-    const totalInvoices = await Invoice.countDocuments({});
-    const totalPages = Math.ceil(totalInvoices / limit);
-
-    // Fetch Paginated Data
-    const invoices = await Invoice.find({})
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit);
-
-    res.status(200).json({
-      invoices,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalInvoices,
-        limit
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ message: 'Error fetching invoices' });
-  }
-};
-
-export const getAnalytics = async (
-  req: AuthRequest,
-  res: Response,
-): Promise<void> => {
-  try {
-    const tenantId = req.user?.tenantId;
-
     if (!tenantId) {
       res.status(400).json({ message: "Tenant missing" });
       return;
     }
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+    const invoices = await Invoice.find({}).sort({ createdAt: -1 });
+    res.status(200).json(invoices);
+  } catch (error) {
+    res.status(500).json({ message: "Error fetching invoices" });
+  }
+};
 
+export const getAnalytics = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) {
+      res.status(400).json({ message: "Tenant missing" });
+      return;
+    }
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
     const result = await Invoice.aggregate([
       {
         $facet: {
-          // Overall invoice statistics
           overview: [
             {
               $group: {
                 _id: null,
-
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
-
                 paidInvoices: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, 1, 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, 1, 0] },
                 },
-
                 pendingInvoices: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, 1, 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
                 },
               },
             },
@@ -314,71 +165,35 @@ export const getAnalytics = async (
               },
             },
           ],
-
-          // Monthly invoice statistics
           monthlyAnalytics: [
-            {
-              $match: {
-                createdAt: { $type: "date" },
-              },
-            },
+            { $match: { createdAt: { $type: "date" } } },
             {
               $group: {
-                _id: {
-                  $dateToString: {
-                    format: "%Y-%m",
-                    date: "$createdAt",
-                  },
-                },
-
+                _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
               },
             },
             { $sort: { _id: 1 } },
           ],
-
-          // Yearly invoice statistics
           yearlyAnalytics: [
-            {
-              $match: {
-                createdAt: { $type: "date" },
-              },
-            },
+            { $match: { createdAt: { $type: "date" } } },
             {
               $group: {
-                _id: {
-                  $dateToString: {
-                    format: "%Y",
-                    date: "$createdAt",
-                  },
-                },
-
+                _id: { $dateToString: { format: "%Y", date: "$createdAt" } },
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
-
                 paidRevenue: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
-
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
               },
             },
@@ -388,9 +203,7 @@ export const getAnalytics = async (
       },
     ]);
 
-    // workercode
-
-    const overview: InvoiceOverview = result[0]?.overview[0] || {
+    const overview = result[0]?.overview[0] || {
       totalInvoices: 0,
       totalRevenue: 0,
       paidRevenue: 0,
@@ -398,13 +211,8 @@ export const getAnalytics = async (
       paidInvoices: 0,
       pendingInvoices: 0,
     };
-
     const monthlyAnalytics = result[0]?.monthlyAnalytics || [];
-
-    const reportMetrics = await runReportWorker({
-      overview,
-      monthlyAnalytics,
-    });
+    const reportMetrics = await runReportWorker({ overview, monthlyAnalytics });
 
     res.status(200).json({
       success: true,
@@ -420,110 +228,40 @@ export const getAnalytics = async (
   }
 };
 
-export const updateInvoiceStatus = async (
-  req: AuthRequest,
-  res: Response,
-): Promise<void> => {
-  const tenantId = req.user?.tenantId;
-
-  if (!tenantId) {
-    res.status(400).json({ message: "Tenant missing" });
-    return;
-  }
-
-  const { status } = req.body;
-
-  if (status !== "paid" && status !== "pending") {
-    res.status(400).json({
-      message: "Invalid invoice status",
-    });
-    return;
-  }
-
-  let session;
-
+export const updateInvoiceStatus = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) { res.status(400).json({ message: "Tenant missing" }); return; }
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
-
-    session = await db.startSession();
-    session.startTransaction();
-
-    const invoice = await Invoice.findById(req.params.id).session(session);
-
-    if (!invoice) {
-      await session.abortTransaction();
-
-      res.status(404).json({
-        message: "Invoice not found",
-        rollbackStatus: "ROLLED_BACK",
-      });
-      return;
+    const invoice = await Invoice.findById(req.params.id);
+    if (!invoice) { res.status(404).json({ message: "Invoice not found" }); return; }
+    invoice.status = req.body.status;
+    await invoice.save();
+    const io = req.app.get("io");
+    if (io) {
+      io.to(`tenant_${tenantId}`).emit("invoice_updated", invoice);
     }
-
-    invoice.status = status;
-    await invoice.save({ session });
-
-    await session.commitTransaction();
-
-    res.status(200).json({
-      message: "Invoice status updated successfully",
-      invoice,
-      rollbackStatus: "NOT_REQUIRED",
-    });
-  } catch (error: unknown) {
-    let rollbackConfirmed = false;
-
-    if (session?.inTransaction()) {
-      try {
-        await session.abortTransaction();
-        rollbackConfirmed = true;
-      } catch (rollbackError: unknown) {
-        console.error("Status update rollback error:", rollbackError);
-      }
-    }
-
-    console.error("Invoice status update error:", error);
-
-    res.status(500).json({
-      message: rollbackConfirmed
-        ? "Payment status update failed. Transaction rolled back successfully."
-        : "Payment status update failed. Rollback could not be confirmed.",
-      rollbackStatus: rollbackConfirmed
-        ? "ROLLED_BACK"
-        : "ROLLBACK_NOT_CONFIRMED",
-    });
-  } finally {
-    if (session) {
-      await session.endSession();
-    }
+    res.status(200).json(invoice);
+  } catch (error) {
+    res.status(500).json({ message: "Error updating invoice" });
   }
 };
 
 export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-
+    if (!tenantId) { res.status(400).json({ message: "Tenant missing" }); return; }
     const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model('Invoice', invoiceSchema);
-
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
     const invoice = await Invoice.findByIdAndDelete(req.params.id);
-
-    if (!invoice) {
-      res.status(404).json({ message: 'Invoice not found' });
-      return;
-    }
-
-    const io = req.app.get('io');
+    if (!invoice) { res.status(404).json({ message: "Invoice not found" }); return; }
+    const io = req.app.get("io");
     if (io) {
-      io.to(`tenant_${tenantId}`).emit('invoice_deleted', invoice._id);
+      io.to(`tenant_${tenantId}`).emit("invoice_deleted", invoice._id);
     }
-
-    res.status(200).json({ message: 'Invoice deleted successfully' });
+    res.status(200).json({ message: "Invoice deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting invoice' });
+    res.status(500).json({ message: "Error deleting invoice" });
   }
 };
-
-
