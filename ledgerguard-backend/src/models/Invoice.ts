@@ -27,4 +27,7 @@ const invoiceSchema: Schema<IInvoice> = new Schema(
   { timestamps: true },
 );
 
+// Index for sorting invoices by creation date
+invoiceSchema.index({ createdAt: -1 });
+
 export default invoiceSchema;
