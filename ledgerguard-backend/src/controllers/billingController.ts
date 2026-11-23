@@ -5,11 +5,7 @@ import { getTenantConnection } from "../config/dynamicDb";
 import invoiceSchema from "../models/Invoice";
 import { Worker } from "worker_threads";
 import path from "path";
-import {
-  acquireLock,
-  releaseLock,
-  RedisLock,
-} from "../utils/redisLock";
+import { acquireLock, releaseLock, RedisLock } from "../utils/redisLock";
 
 interface InvoiceOverview {
   totalInvoices: number;
@@ -34,8 +30,6 @@ interface ReportMetrics {
   monthlyGrowth: number;
 }
 
-// ye worker setup karne ka.
-
 const runReportWorker = (data: {
   overview: InvoiceOverview;
   monthlyAnalytics: MonthlyAnalytics[];
@@ -51,9 +45,7 @@ const runReportWorker = (data: {
       workerData: data,
       ...(isTypeScript ? { execArgv: ["--import", "tsx"] } : {}),
     });
-    worker.once("message", (message: ReportMetrics) => {
-      resolve(message);
-    });
+    worker.once("message", (message: ReportMetrics) => resolve(message));
     worker.once("error", reject);
     worker.once("exit", (code) => {
       if (code !== 0) {
@@ -68,13 +60,13 @@ export const createInvoice = async (
   res: Response,
 ): Promise<void> => {
   const tenantId = req.user?.tenantId;
+  const body: unknown = req.body;
 
   if (!tenantId) {
     res.status(400).json({ message: "Tenant missing" });
     return;
   }
 
-  const body: unknown = req.body;
   if (
     !body ||
     typeof body !== "object" ||
@@ -88,6 +80,7 @@ export const createInvoice = async (
   }
 
   const { clientName, amount, idempotencyKey } = body;
+
   if (
     typeof clientName !== "string" ||
     !clientName.trim() ||
@@ -103,6 +96,7 @@ export const createInvoice = async (
 
   const lockKey = `ledgerguard:invoice:${tenantId}:${idempotencyKey}`;
   let lock: RedisLock | null;
+
   try {
     lock = await acquireLock(lockKey);
   } catch (error: unknown) {
@@ -126,16 +120,19 @@ export const createInvoice = async (
   try {
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+
     session = await db.startSession();
     session.startTransaction();
 
-    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(session);
-
+    const existingInvoice = await Invoice.findOne({ idempotencyKey }).session(
+      session,
+    );
     if (existingInvoice) {
       await session.abortTransaction();
       res.status(409).json({
         message:
           "Duplicate transaction detected. This invoice was already created.",
+        rollbackStatus: "ROLLED_BACK",
       });
       return;
     }
@@ -148,7 +145,6 @@ export const createInvoice = async (
     });
 
     await newInvoice.save({ session });
-
     await session.commitTransaction();
 
     const io = req.app.get("io");
@@ -159,6 +155,7 @@ export const createInvoice = async (
     res.status(201).json(newInvoice);
   } catch (error: unknown) {
     let rollbackConfirmed = false;
+
     if (session?.inTransaction()) {
       try {
         await session.abortTransaction();
@@ -196,16 +193,8 @@ export const createInvoice = async (
   } finally {
     if (session) {
       try {
-        if (session.inTransaction()) {
-          await session.abortTransaction();
-        }
-      } catch (cleanupError) {
-        console.error("Error aborting invoice transaction:", cleanupError);
-      }
-
-      try {
         await session.endSession();
-      } catch (cleanupError) {
+      } catch (cleanupError: unknown) {
         console.error("Error ending invoice session:", cleanupError);
       }
     }
@@ -222,7 +211,10 @@ export const createInvoice = async (
   }
 };
 
-export const getInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getInvoices = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) {
@@ -231,6 +223,7 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
     }
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+
     const invoices = await Invoice.find({}).sort({ createdAt: -1 });
     res.status(200).json(invoices);
   } catch (error) {
@@ -238,13 +231,17 @@ export const getInvoices = async (req: AuthRequest, res: Response): Promise<void
   }
 };
 
-export const getAnalytics = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getAnalytics = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
     if (!tenantId) {
       res.status(400).json({ message: "Tenant missing" });
       return;
     }
+
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
@@ -261,7 +258,9 @@ export const getAnalytics = async (req: AuthRequest, res: Response): Promise<voi
                   $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
                 pendingAmount: {
-                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
                 },
                 paidInvoices: {
                   $sum: { $cond: [{ $eq: ["$status", "paid"] }, 1, 0] },
@@ -294,7 +293,9 @@ export const getAnalytics = async (req: AuthRequest, res: Response): Promise<voi
                   $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
                 pendingAmount: {
-                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
                 },
               },
             },
@@ -311,7 +312,9 @@ export const getAnalytics = async (req: AuthRequest, res: Response): Promise<voi
                   $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
                 pendingAmount: {
-                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
+                  },
                 },
               },
             },
@@ -329,6 +332,7 @@ export const getAnalytics = async (req: AuthRequest, res: Response): Promise<voi
       paidInvoices: 0,
       pendingInvoices: 0,
     };
+
     const monthlyAnalytics = result[0]?.monthlyAnalytics || [];
     const reportMetrics = await runReportWorker({ overview, monthlyAnalytics });
 
@@ -355,7 +359,6 @@ export const updateInvoiceStatus = async (
     res.status(400).json({ message: "Tenant missing" });
     return;
   }
-
   if (!mongoose.isObjectIdOrHexString(req.params.id)) {
     res.status(400).json({ message: "Invalid invoice ID" });
     return;
@@ -376,9 +379,10 @@ export const updateInvoiceStatus = async (
     });
     return;
   }
-
   if (fields.length !== 1 || !("status" in body)) {
-    res.status(400).json({ message: "Invalid request body: status is required" });
+    res
+      .status(400)
+      .json({ message: "Invalid request body: status is required" });
     return;
   }
 
@@ -389,10 +393,10 @@ export const updateInvoiceStatus = async (
   }
 
   let session: ClientSession | undefined;
-
   try {
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+
     session = await db.startSession();
     session.startTransaction();
 
@@ -426,7 +430,6 @@ export const updateInvoiceStatus = async (
         console.error("Status update rollback error:", rollbackError);
       }
     }
-
     console.error("Invoice status update error:", error);
     res.status(500).json({
       message: rollbackConfirmed
@@ -447,24 +450,34 @@ export const updateInvoiceStatus = async (
   }
 };
 
-export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
+export const deleteInvoice = async (
+  req: AuthRequest,
+  res: Response,
+): Promise<void> => {
   try {
     const tenantId = req.user?.tenantId;
-    if (!tenantId) { res.status(400).json({ message: 'Tenant missing' }); return; }
-
+    if (!tenantId) {
+      res.status(400).json({ message: "Tenant missing" });
+      return;
+    }
     if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      res.status(400).json({ message: 'Invalid invoice ID' });
+      res.status(400).json({ message: "Invalid invoice ID" });
+      return;
+    }
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
+
+    const invoice = await Invoice.findByIdAndDelete(req.params.id);
+    if (!invoice) {
+      res.status(404).json({ message: "Invoice not found" });
       return;
     }
 
-    const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
-    const invoice = await Invoice.findByIdAndDelete(req.params.id);
-    if (!invoice) { res.status(404).json({ message: "Invoice not found" }); return; }
     const io = req.app.get("io");
     if (io) {
       io.to(`tenant_${tenantId}`).emit("invoice_deleted", invoice._id);
     }
+
     res.status(200).json({ message: "Invoice deleted successfully" });
   } catch (error) {
     res.status(500).json({ message: "Error deleting invoice" });
