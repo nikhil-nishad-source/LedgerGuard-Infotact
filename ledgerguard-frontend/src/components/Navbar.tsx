@@ -1,14 +1,17 @@
-import { Bell, Search, UserCircle } from 'lucide-react';
+import { Bell, Moon, Search, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import useTheme from '../context/useTheme';
+import type { UserInfo } from '../types/billing';
 
 const Navbar = () => {
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
   const userName = userInfo.name || 'Admin';
   const userRole = userInfo.role || 'Admin';
   const initial = userName.charAt(0).toUpperCase();
   const [globalSearch, setGlobalSearch] = useState('');
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,9 +25,9 @@ const Navbar = () => {
     <header
       className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 sticky top-0 z-10"
       style={{
-        background: 'rgba(255,255,255,0.95)',
+        background: 'var(--surface)',
         backdropFilter: 'blur(12px)',
-        borderBottom: '1px solid rgba(99,131,220,0.15)',
+        borderBottom: '1px solid var(--border-color)',
         boxShadow: '0 2px 16px rgba(66,103,212,0.07)',
       }}
     >
@@ -32,24 +35,35 @@ const Navbar = () => {
         <div
           className="flex items-center gap-2 px-3 py-2 rounded-xl"
           style={{
-            background: '#f0f4ff',
-            border: '1.5px solid #d6e0f5',
+            background: 'var(--surface-muted)',
+            border: '1.5px solid var(--border-color)',
           }}
         >
-          <Search size={16} style={{ color: '#7a8baa' }} />
+          <Search size={16} style={{ color: 'var(--text-secondary)' }} />
           <input
             type="text"
             placeholder="Search transactions, tenants..."
             value={globalSearch}
             onChange={(e) => setGlobalSearch(e.target.value)}
             className="bg-transparent border-none outline-none w-full text-sm"
-            style={{ color: '#374263' }}
+            style={{ color: 'var(--text-primary)' }}
           />
         </div>
       </form>
 
       <div className="flex items-center gap-4 ml-4">
-        <button className="relative p-1" style={{ color: '#7a8baa' }}>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+          className="rounded-lg p-2 transition-colors hover:bg-blue-500/10"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          {theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}
+        </button>
+
+        <button className="relative p-1" style={{ color: 'var(--text-secondary)' }} aria-label="Notifications">
           <Bell size={20} />
           <span
             className="absolute -top-0.5 -right-0.5 text-white text-[10px] rounded-full h-4 w-4 flex items-center justify-center font-bold"
@@ -61,7 +75,7 @@ const Navbar = () => {
 
         <div
           className="flex items-center gap-2 pl-4"
-          style={{ borderLeft: '1.5px solid #d6e0f5' }}
+          style={{ borderLeft: '1.5px solid var(--border-color)' }}
         >
           <div
             className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
@@ -70,10 +84,10 @@ const Navbar = () => {
             {initial}
           </div>
           <div className="hidden sm:block">
-            <p className="text-sm font-semibold leading-tight" style={{ color: '#1a2340' }}>
+            <p className="theme-text text-sm font-semibold leading-tight">
               {userName}
             </p>
-            <p className="text-xs" style={{ color: '#9aaac5' }}>
+            <p className="theme-muted text-xs">
               {userRole}
             </p>
           </div>

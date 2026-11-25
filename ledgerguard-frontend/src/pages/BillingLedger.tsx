@@ -1,261 +1,291 @@
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Plus, FileText, AlertCircle, CheckCircle, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, FileText, Plus, Trash2 } from 'lucide-react';
+import type { BillingInvoice, UserInfo } from '../types/billing';
+
+interface InvoiceApiError {
+  message?: string;
+  rollbackStatus?: string;
+}
+
+const requestInvoices = async (token?: string) => {
+  const config = { headers: { Authorization: `Bearer ${token}` } };
+  const { data } = await axios.get<BillingInvoice[]>('http://localhost:5000/api/billing', config);
+  return data;
+};
 
 const BillingLedger = () => {
-    const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-    const [invoices, setInvoices] = useState<any[]>([]);
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [errorMsg, setErrorMsg] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState(false);
+  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
+  const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(searchParams.get('search') || '');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [clientName, setClientName] = useState('');
+  const [amount, setAmount] = useState('');
 
-    const [searchParams] = useSearchParams();
-    const initialSearch = searchParams.get('search') || '';
-    const [searchTerm, setSearchTerm] = useState(initialSearch);
-    const [statusFilter, setStatusFilter] = useState('all');
+  const fetchInvoices = async () => {
+    try {
+      setInvoices(await requestInvoices(userInfo.token));
+    } catch (error) {
+      console.error('Error fetching invoices', error);
+    }
+  };
 
-    const [clientName, setClientName] = useState('');
-    const [amount, setAmount] = useState('');
-
-    const fetchInvoices = async () => {
-        try {
-            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-            const { data } = await axios.get('http://localhost:5000/api/billing', config);
-            setInvoices(data);
-        } catch (error) {
-            console.error('Error fetching invoices', error);
-        }
+  useEffect(() => {
+    const fetchInitialInvoices = async () => {
+      try {
+        setInvoices(await requestInvoices(userInfo.token));
+      } catch (error) {
+        console.error('Error fetching invoices', error);
+      }
     };
-
-    useEffect(() => {
-        fetchInvoices();
-        const socket = io('http://localhost:5000', {
-            auth: { token: userInfo.token }
-        });
-        socket.on('invoice_created', () => fetchInvoices());
-        socket.on('invoice_deleted', () => fetchInvoices());
-        socket.on('invoice_updated', () => fetchInvoices());
-        return () => { socket.disconnect(); };
-    }, [userInfo.token]);
-
-    const handleCreateInvoice = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setErrorMsg('');
-        setIsSubmitting(true);
-
-        const idempotencyKey = crypto.randomUUID();
-
-        try {
-            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-            await axios.post('http://localhost:5000/api/billing', {
-                clientName,
-                amount: Number(amount),
-                idempotencyKey
-            }, config);
-
-            setIsModalOpen(false);
-            setClientName('');
-            setAmount('');
-            fetchInvoices();
-        } catch (error: any) {
-            if (error.response && error.response.status === 409) {
-                setErrorMsg(error.response.data.message);
-            } else if (error.response && error.response.data.rollbackStatus) {
-                const rollbackMsg = error.response.data.rollbackStatus === 'ROLLED_BACK'
-                    ? '✅ Data Rolled Back Successfully'
-                    : '❌ Rollback Not Confirmed';
-                setErrorMsg(`${error.response.data.message} | Status: ${rollbackMsg}`);
-            } else {
-                setErrorMsg('Failed to connect. Please check internet.');
-            }
-        } finally {
-            setIsSubmitting(false);
-        }
-    };
-
-    const handleMarkAsPaid = async (id: string) => {
-        try {
-            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-            await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
-            fetchInvoices();
-        } catch (error) {
-            console.error('Error updating status', error);
-        }
-    };
-
-    const handleDeleteInvoice = async (id: string) => {
-        if (!window.confirm('Are you sure you want to delete this invoice?')) return;
-        try {
-            const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-            await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
-            fetchInvoices();
-        } catch (error) {
-            console.error('Error deleting invoice', error);
-        }
-    };
-
-    const filteredInvoices = invoices.filter((inv) => {
-        const matchesSearch = inv.clientName.toLowerCase().includes(searchTerm.toLowerCase());
-        const matchesStatus = statusFilter === 'all' || inv.status === statusFilter;
-        return matchesSearch && matchesStatus;
+    void fetchInitialInvoices();
+    const socket = io('http://localhost:5000', {
+      auth: { token: userInfo.token },
     });
+    socket.on('invoice_created', fetchInitialInvoices);
+    socket.on('invoice_deleted', fetchInitialInvoices);
+    socket.on('invoice_updated', fetchInitialInvoices);
+    return () => {
+      socket.disconnect();
+    };
+  }, [userInfo.token]);
 
-    return (
-        <div className="space-y-6 max-w-6xl mx-auto">
-            <div className="flex justify-between items-center">
-                <div>
-                    <h2 className="text-2xl font-bold text-gray-800">Billing Ledger</h2>
-                    <p className="text-gray-500">Manage your transactions and invoices.</p>
-                </div>
-                <button
-                    onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
-                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-all"
-                >
-                    <Plus size={18} />
-                    Create Invoice
-                </button>
-            </div>
+  const handleCreateInvoice = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMsg('');
+    setIsSubmitting(true);
 
-            <div className="flex flex-col sm:flex-row gap-4 mb-4">
-                <input
-                    type="text"
-                    placeholder="Search by client name..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none w-full sm:w-72 text-sm"
-                />
-                <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white"
-                >
-                    <option value="all">All Statuses</option>
-                    <option value="paid">Paid Only</option>
-                    <option value="pending">Pending Only</option>
-                </select>
-            </div>
+    try {
+      const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+      await axios.post(
+        'http://localhost:5000/api/billing',
+        {
+          clientName,
+          amount: Number(amount),
+          idempotencyKey: crypto.randomUUID(),
+        },
+        config
+      );
+      setIsModalOpen(false);
+      setClientName('');
+      setAmount('');
+      await fetchInvoices();
+    } catch (error) {
+      const response = axios.isAxiosError<InvoiceApiError>(error) ? error.response : undefined;
+      if (response?.status === 409) {
+        setErrorMsg(response.data.message || 'This request was already processed.');
+      } else if (response?.data.rollbackStatus) {
+        const rollbackMessage = response.data.rollbackStatus === 'ROLLED_BACK'
+          ? 'Data Rolled Back Successfully'
+          : 'Rollback Not Confirmed';
+        setErrorMsg(`${response.data.message || 'Invoice creation failed'} | Status: ${rollbackMessage}`);
+      } else {
+        setErrorMsg('Failed to connect. Please check your connection and try again.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <table className="w-full text-left">
-                    <thead className="bg-gray-50 border-b border-gray-200">
-                        <tr>
-                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Client Name</th>
-                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Amount</th>
-                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Status</th>
-                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Date</th>
-                            <th className="px-6 py-4 text-sm font-semibold text-gray-600">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                        {filteredInvoices.length === 0 ? (
-                            <tr>
-                                <td colSpan={5} className="px-6 py-10 text-center text-gray-500">
-                                    <FileText size={40} className="mx-auto text-gray-300 mb-2" />
-                                    No invoices found.
-                                </td>
-                            </tr>
-                        ) : (
-                            filteredInvoices.map((inv) => (
-                                <tr key={inv._id} className="hover:bg-gray-50">
-                                    <td className="px-6 py-4 font-medium text-gray-800">{inv.clientName}</td>
-                                    <td className="px-6 py-4 text-gray-600">${inv.amount.toFixed(2)}</td>
-                                    <td className="px-6 py-4">
-                                        <span className={`px-3 py-1 rounded-full text-xs font-semibold ${inv.status === 'paid' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                                            {inv.status.toUpperCase()}
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-4 text-gray-500 text-sm">
-                                        {new Date(inv.createdAt).toLocaleDateString()}
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-2">
-                                            {inv.status === 'pending' ? (
-                                                <button
-                                                    onClick={() => handleMarkAsPaid(inv._id)}
-                                                    className="flex items-center gap-1 bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-lg text-xs font-semibold transition-all"
-                                                >
-                                                    <CheckCircle size={14} />
-                                                    Mark as Paid
-                                                </button>
-                                            ) : (
-                                                <span className="text-xs text-gray-400">Completed</span>
-                                            )}
-                                            <button
-                                                onClick={() => handleDeleteInvoice(inv._id)}
-                                                className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                                title="Delete Invoice"
-                                            >
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
-            </div>
+  const handleMarkAsPaid = async (id: string) => {
+    try {
+      const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+      await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
+      await fetchInvoices();
+    } catch (error) {
+      console.error('Error updating status', error);
+    }
+  };
 
-            {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                    <div className="bg-white rounded-xl p-6 w-full max-w-md shadow-2xl">
-                        <h3 className="text-xl font-bold mb-4">Create New Invoice</h3>
+  const handleDeleteInvoice = async (id: string) => {
+    if (!window.confirm('Are you sure you want to delete this invoice?')) return;
+    try {
+      const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+      await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
+      await fetchInvoices();
+    } catch (error) {
+      console.error('Error deleting invoice', error);
+    }
+  };
 
-                        {errorMsg && (
-                            <div className={`mb-4 p-3 rounded-lg flex items-start gap-2 text-sm ${errorMsg.includes('Rolled Back') ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'}`}>
-                                <AlertCircle size={18} className="mt-0.5 flex-shrink-0" />
-                                <div>
-                                    <p className="font-semibold">Transaction Status</p>
-                                    <p>{errorMsg}</p>
-                                </div>
-                            </div>
-                        )}
+  const filteredInvoices = invoices.filter((invoice) => {
+    const matchesSearch = invoice.clientName.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesStatus = statusFilter === 'all' || invoice.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
 
-                        <form onSubmit={handleCreateInvoice} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Client Name</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={clientName}
-                                    onChange={(e) => setClientName(e.target.value)}
-                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Amount ($)</label>
-                                <input
-                                    type="number"
-                                    required
-                                    value={amount}
-                                    onChange={(e) => setAmount(e.target.value)}
-                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={isSubmitting}
-                                    className={`px-4 py-2 text-white rounded-lg ${isSubmitting ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}`}
-                                >
-                                    {isSubmitting ? 'Saving...' : 'Save Invoice'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="theme-text text-2xl font-bold">Billing Ledger</h2>
+          <p className="theme-muted">Manage your transactions and invoices.</p>
         </div>
-    );
+        <button
+          onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
+          className="flex shrink-0 items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700"
+        >
+          <Plus size={18} aria-hidden="true" />
+          <span className="hidden sm:inline">Create Invoice</span>
+          <span className="sm:hidden">Create</span>
+        </button>
+      </div>
+
+      <div className="mb-4 flex flex-col gap-4 sm:flex-row">
+        <input
+          type="text"
+          placeholder="Search by client name..."
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          className="theme-input w-full rounded-lg border px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 sm:w-72"
+        />
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="theme-input rounded-lg border px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="all">All Statuses</option>
+          <option value="paid">Paid Only</option>
+          <option value="pending">Pending Only</option>
+        </select>
+      </div>
+
+      <div className="theme-surface overflow-x-auto rounded-xl border shadow-sm">
+        <table className="w-full min-w-[640px] text-left">
+          <thead className="theme-table-head border-b">
+            <tr>
+              <th className="theme-muted px-6 py-4 text-sm font-semibold">Client Name</th>
+              <th className="theme-muted px-6 py-4 text-sm font-semibold">Amount</th>
+              <th className="theme-muted px-6 py-4 text-sm font-semibold">Status</th>
+              <th className="theme-muted px-6 py-4 text-sm font-semibold">Date</th>
+              <th className="theme-muted px-6 py-4 text-sm font-semibold">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredInvoices.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="theme-muted px-6 py-10 text-center">
+                  <FileText size={40} className="mx-auto mb-2 text-gray-400" aria-hidden="true" />
+                  No invoices found.
+                </td>
+              </tr>
+            ) : filteredInvoices.map((invoice) => (
+              <tr key={invoice._id} className="theme-table-row border-b">
+                <td className="theme-text px-6 py-4 font-medium">{invoice.clientName}</td>
+                <td className="theme-muted px-6 py-4">${invoice.amount.toFixed(2)}</td>
+                <td className="px-6 py-4">
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    invoice.status === 'paid' ? 'invoice-status-paid' : 'invoice-status-pending'
+                  }`}>
+                    {invoice.status.toUpperCase()}
+                  </span>
+                </td>
+                <td className="theme-muted px-6 py-4 text-sm">
+                  {new Date(invoice.createdAt).toLocaleDateString()}
+                </td>
+                <td className="px-6 py-4">
+                  <div className="flex items-center gap-2">
+                    {invoice.status === 'pending' ? (
+                      <button
+                        onClick={() => handleMarkAsPaid(invoice._id)}
+                        className="flex items-center gap-1 rounded-lg bg-green-100 px-3 py-1 text-xs font-semibold text-green-700 transition-colors hover:bg-green-200"
+                      >
+                        <CheckCircle size={14} aria-hidden="true" />
+                        Mark as Paid
+                      </button>
+                    ) : (
+                      <span className="theme-muted text-xs">Completed</span>
+                    )}
+                    <button
+                      onClick={() => handleDeleteInvoice(invoice._id)}
+                      className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50"
+                      title="Delete Invoice"
+                      aria-label={`Delete invoice for ${invoice.clientName}`}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="theme-surface w-full max-w-md rounded-xl border p-6 shadow-2xl">
+            <h3 className="theme-text mb-4 text-xl font-bold">Create New Invoice</h3>
+
+            {errorMsg && (
+              <div className="theme-error mb-4 flex items-start gap-2 rounded-lg border p-3 text-sm">
+                <AlertCircle size={18} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">Transaction Status</p>
+                  <p>{errorMsg}</p>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateInvoice} className="space-y-4">
+              <div>
+                <label className="theme-text mb-1 block text-sm font-medium" htmlFor="invoice-client-name">
+                  Client Name
+                </label>
+                <input
+                  id="invoice-client-name"
+                  type="text"
+                  required
+                  value={clientName}
+                  onChange={(event) => setClientName(event.target.value)}
+                  className="theme-input w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="theme-text mb-1 block text-sm font-medium" htmlFor="invoice-amount">
+                  Amount ($)
+                </label>
+                <input
+                  id="invoice-amount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  className="theme-input w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="theme-muted rounded-lg px-4 py-2 hover:bg-blue-500/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className={`rounded-lg px-4 py-2 text-white ${
+                    isSubmitting ? 'cursor-not-allowed bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
+                >
+                  {isSubmitting ? 'Saving...' : 'Save Invoice'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default BillingLedger;

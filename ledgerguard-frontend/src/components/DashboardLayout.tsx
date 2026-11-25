@@ -8,11 +8,11 @@ const DashboardLayout = () => {
       className="min-h-screen flex"
       style={{
         backgroundImage: `
-          linear-gradient(rgba(99,131,220,0.07) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(99,131,220,0.07) 1px, transparent 1px)
+        linear-gradient(var(--grid-color) 1px, transparent 1px),
+        linear-gradient(90deg, var(--grid-color) 1px, transparent 1px)
         `,
         backgroundSize: '40px 40px',
-        backgroundColor: '#f0f4ff',
+      backgroundColor: 'var(--app-bg)',
       }}
     >
       <Sidebar />

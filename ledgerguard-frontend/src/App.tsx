@@ -6,24 +6,27 @@ import Dashboard from './pages/Dashboard';
 import ProtectedRoute from './components/ProtectedRoute';
 import BillingLedger from './pages/BillingLedger';
 import Analytics from './pages/Analytics';
+import ThemeProvider from './context/ThemeProvider';
 
 function App() {
   return (
-    <Router>
-      <Routes>
-        <Route path="/" element={<Navigate to="/login" replace />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<DashboardLayout />}>
-            <Route index element={<Dashboard />} />
-            <Route path="billing" element={<BillingLedger />} />
-            <Route path="analytics" element={<Analytics />} />
-            <Route path="settings" element={<div className="text-xl font-bold">Settings Coming Soon</div>} />
+    <ThemeProvider>
+      <Router>
+        <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/dashboard" element={<DashboardLayout />}>
+              <Route index element={<Dashboard />} />
+              <Route path="billing" element={<BillingLedger />} />
+              <Route path="analytics" element={<Analytics />} />
+              <Route path="settings" element={<div className="text-xl font-bold">Settings Coming Soon</div>} />
+            </Route>
           </Route>
-        </Route>
-      </Routes>
-    </Router>
+        </Routes>
+      </Router>
+    </ThemeProvider>
   );
 }
 
