@@ -57,7 +57,7 @@ const Dashboard = () => {
         </p>
       ) : analyticsData ? (
         <>
-          <KpiCards overview={overview ?? {}} />
+          <KpiCards overview={overview ?? {}} reportMetrics={reportMetrics} />
           <section className="kpi-card flex flex-col gap-5 rounded-2xl px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-blue-600">
