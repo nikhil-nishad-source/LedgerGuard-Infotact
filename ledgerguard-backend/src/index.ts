@@ -1,3 +1,4 @@
+import { ensureKeys } from './ensureKeys';
 import express, { Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import http from 'http';
@@ -88,5 +89,5 @@ const startServer = async (): Promise<void> => {
     process.exit(1);
   }
 };
-
+ensureKeys(); 
 startServer();
