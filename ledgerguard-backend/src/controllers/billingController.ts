@@ -7,6 +7,11 @@ import { Worker } from "worker_threads";
 import path from "path";
 import { acquireLock, releaseLock, RedisLock } from "../utils/redisLock";
 
+interface MongooseError extends Error {
+  code?: number;
+  statusCode?: number;
+}
+
 interface InvoiceOverview {
   totalInvoices: number;
   totalRevenue: number;

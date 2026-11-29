@@ -23,7 +23,7 @@ export interface BillingOverview {
 export interface BillingReportMetrics {
   averageInvoiceValue?: number;
   paidRate?: number;
-  monthlyGrowth?: any;
+  monthlyGrowth?: number;
 }
 
 export interface BillingAnalytics {
