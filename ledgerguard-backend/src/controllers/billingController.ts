@@ -221,12 +221,43 @@ export const getInvoices = async (
       res.status(400).json({ message: "Tenant missing" });
       return;
     }
+
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const invoices = await Invoice.find({}).sort({ createdAt: -1 });
-    res.status(200).json(invoices);
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const skip = (page - 1) * limit;
+
+    const totalInvoices = await Invoice.countDocuments({});
+
+    // OPTIMIZATION 1: Use .lean() for faster reads (returns plain JS objects)
+    // OPTIMIZATION 2: Use .select() to fetch only required fields
+    // OPTIMIZATION 3: Use .skip() and .limit() for pagination
+    const queryStart = performance.now();
+    const invoices = await Invoice.find({})
+      .select("clientName amount status idempotencyKey createdAt")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean()
+      .exec();
+    const queryTime = performance.now() - queryStart;
+
+    res.setHeader("X-DB-Query-Time-ms", queryTime.toFixed(3));
+    console.log(`Invoice DB Query Time: ${queryTime.toFixed(3)} ms`);
+
+    res.status(200).json({
+      invoices,
+      pagination: {
+        currentPage: page,
+        totalPages: Math.ceil(totalInvoices / limit),
+        totalInvoices,
+        limit,
+      },
+    });
   } catch (error) {
+    console.error("Get invoices error:", error);
     res.status(500).json({ message: "Error fetching invoices" });
   }
 };
