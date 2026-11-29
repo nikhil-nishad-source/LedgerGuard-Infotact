@@ -1,11 +1,11 @@
 import "dotenv/config";
 import { performance } from "perf_hooks";
 
-const API_URL = "http://localhost:5000/api/billing/";
+const API_URL = "http://localhost:5000/api/billing?page=1&limit=10";
 const TOKEN = process.env.BENCHMARK_TOKEN;
 
 const WARMUP_REQUESTS = 5;
-const TOTAL_REQUESTS = 50;
+const TOTAL_REQUESTS = 100;
 
 if (!TOKEN) {
   throw new Error("Please provide BENCHMARK_TOKEN in your environment.");
@@ -28,14 +28,14 @@ const sendRequest = async (): Promise<number> => {
     },
   });
 
-  const queryTime = response.headers.get("X-DB-Query-Time-ms");
+  const queryTimeHeader = response.headers.get("x-db-query-time-ms");
 
-  if (!response.ok || queryTime === null) {
+  if (!response.ok || queryTimeHeader === null) {
     throw new Error(`Request failed: HTTP ${response.status}`);
   }
 
-  await response.arrayBuffer();
-  return Number(queryTime);
+  await response.text(); // Consume body to free resources
+  return Number(queryTimeHeader);
 };
 
 const runBenchmark = async (): Promise<void> => {
@@ -47,11 +47,13 @@ const runBenchmark = async (): Promise<void> => {
 
   console.log("Warm-up completed.");
 
+  const start = performance.now();
   for (let i = 0; i < TOTAL_REQUESTS; i++) {
     const queryTime = await sendRequest();
     queryTimes.push(queryTime);
     successfulRequests++;
   }
+  const totalTime = performance.now() - start;
 
   const average =
     queryTimes.reduce((sum, time) => sum + time, 0) / queryTimes.length;
@@ -62,6 +64,7 @@ const runBenchmark = async (): Promise<void> => {
   console.log(`Minimum query time: ${Math.min(...queryTimes).toFixed(3)} ms`);
   console.log(`Maximum query time: ${Math.max(...queryTimes).toFixed(3)} ms`);
   console.log(`P95 query time: ${percentile(queryTimes, 95).toFixed(3)} ms`);
+  console.log(`Total benchmark duration: ${totalTime.toFixed(3)} ms`);
   console.log("===================================");
 };
 

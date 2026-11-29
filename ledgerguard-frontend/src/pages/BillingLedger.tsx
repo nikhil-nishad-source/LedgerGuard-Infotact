@@ -10,11 +10,12 @@ interface InvoiceApiError {
   rollbackStatus?: string;
 }
 
-const requestInvoices = async (token?: string) => {
-  const config = { headers: { Authorization: `Bearer ${token}` } };
-  const { data } = await axios.get<BillingInvoice[]>('http://localhost:5000/api/billing', config);
-  return data;
-};
+interface PaginationData {
+  currentPage: number;
+  totalPages: number;
+  totalInvoices: number;
+  limit: number;
+}
 
 const BillingLedger = () => {
   const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
@@ -28,29 +29,43 @@ const BillingLedger = () => {
   const [clientName, setClientName] = useState('');
   const [amount, setAmount] = useState('');
 
-  const fetchInvoices = async () => {
+  // Pagination States
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalInvoices, setTotalInvoices] = useState(0);
+  const [queryTime, setQueryTime] = useState<string>('');
+
+  const fetchInvoices = async (page = 1) => {
     try {
-      setInvoices(await requestInvoices(userInfo.token));
+      const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
+      const response = await axios.get(
+        `http://localhost:5000/api/billing?page=${page}&limit=10`,
+        config
+      );
+      const { data } = response;
+      setInvoices(data.invoices);
+      const pagination: PaginationData = data.pagination;
+      setCurrentPage(pagination.currentPage);
+      setTotalPages(pagination.totalPages);
+      setTotalInvoices(pagination.totalInvoices);
+
+      const qTime = response.headers['x-db-query-time-ms'];
+      if (qTime) setQueryTime(qTime);
     } catch (error) {
       console.error('Error fetching invoices', error);
     }
   };
 
   useEffect(() => {
-    const fetchInitialInvoices = async () => {
-      try {
-        setInvoices(await requestInvoices(userInfo.token));
-      } catch (error) {
-        console.error('Error fetching invoices', error);
-      }
-    };
-    void fetchInitialInvoices();
+    void fetchInvoices(1);
+
     const socket = io('http://localhost:5000', {
       auth: { token: userInfo.token },
     });
-    socket.on('invoice_created', fetchInitialInvoices);
-    socket.on('invoice_deleted', fetchInitialInvoices);
-    socket.on('invoice_updated', fetchInitialInvoices);
+    socket.on('invoice_created', () => fetchInvoices(currentPage));
+    socket.on('invoice_deleted', () => fetchInvoices(currentPage));
+    socket.on('invoice_updated', () => fetchInvoices(currentPage));
+
     return () => {
       socket.disconnect();
     };
@@ -75,7 +90,7 @@ const BillingLedger = () => {
       setIsModalOpen(false);
       setClientName('');
       setAmount('');
-      await fetchInvoices();
+      await fetchInvoices(1);
     } catch (error) {
       const response = axios.isAxiosError<InvoiceApiError>(error) ? error.response : undefined;
       if (response?.status === 409) {
@@ -97,7 +112,7 @@ const BillingLedger = () => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
       await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
-      await fetchInvoices();
+      await fetchInvoices(currentPage);
     } catch (error) {
       console.error('Error updating status', error);
     }
@@ -108,7 +123,7 @@ const BillingLedger = () => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
       await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
-      await fetchInvoices();
+      await fetchInvoices(currentPage);
     } catch (error) {
       console.error('Error deleting invoice', error);
     }
@@ -132,8 +147,7 @@ const BillingLedger = () => {
           className="flex shrink-0 items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700"
         >
           <Plus size={18} aria-hidden="true" />
-          <span className="hidden sm:inline">Create Invoice</span>
-          <span className="sm:hidden">Create</span>
+          <span>Create Invoice</span>
         </button>
       </div>
 
@@ -216,6 +230,47 @@ const BillingLedger = () => {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* Pagination Controls */}
+      <div className="theme-surface flex flex-col items-center justify-between gap-4 rounded-xl border px-6 py-4 sm:flex-row">
+        <div className="theme-muted text-sm">
+          Showing <span className="font-semibold">{invoices.length}</span> of{' '}
+          <span className="font-semibold">{totalInvoices}</span> invoices
+          {queryTime && (
+            <span className="ml-4 text-xs text-gray-400">
+              DB Query Time: <span className="font-semibold text-green-600">{queryTime} ms</span>
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => fetchInvoices(currentPage - 1)}
+            disabled={currentPage === 1}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+              currentPage === 1
+                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            Previous
+          </button>
+          <span className="theme-muted text-sm">
+            Page <span className="font-semibold">{currentPage}</span> of{' '}
+            <span className="font-semibold">{totalPages}</span>
+          </span>
+          <button
+            onClick={() => fetchInvoices(currentPage + 1)}
+            disabled={currentPage === totalPages || totalPages === 0}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
+              currentPage === totalPages || totalPages === 0
+                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                : 'bg-blue-600 text-white hover:bg-blue-700'
+            }`}
+          >
+            Next
+          </button>
+        </div>
       </div>
 
       {isModalOpen && (
