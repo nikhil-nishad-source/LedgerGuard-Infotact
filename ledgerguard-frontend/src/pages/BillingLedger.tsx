@@ -29,11 +29,12 @@ const BillingLedger = () => {
   const [clientName, setClientName] = useState('');
   const [amount, setAmount] = useState('');
 
-  // Pagination States
+  // Pagination & Performance States
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalInvoices, setTotalInvoices] = useState(0);
   const [queryTime, setQueryTime] = useState<string>('');
+  const [cacheStatus, setCacheStatus] = useState<string>('');
 
   const fetchInvoices = async (page = 1) => {
     try {
@@ -50,7 +51,11 @@ const BillingLedger = () => {
       setTotalInvoices(pagination.totalInvoices);
 
       const qTime = response.headers['x-db-query-time-ms'];
+      const cache = response.headers['x-cache'];
+      
+      if (cache) setCacheStatus(cache);
       if (qTime) setQueryTime(qTime);
+      else setQueryTime('');
     } catch (error) {
       console.error('Error fetching invoices', error);
     }
@@ -232,14 +237,27 @@ const BillingLedger = () => {
         </table>
       </div>
 
-      {/* Pagination Controls */}
+      {/* Pagination & Performance Indicators */}
       <div className="theme-surface flex flex-col items-center justify-between gap-4 rounded-xl border px-6 py-4 sm:flex-row">
-        <div className="theme-muted text-sm">
-          Showing <span className="font-semibold">{invoices.length}</span> of{' '}
-          <span className="font-semibold">{totalInvoices}</span> invoices
+        <div className="theme-muted flex flex-wrap items-center gap-3 text-sm">
+          <span>
+            Showing <span className="font-semibold">{invoices.length}</span> of{' '}
+            <span className="font-semibold">{totalInvoices}</span> invoices
+          </span>
+          
           {queryTime && (
-            <span className="ml-4 text-xs text-gray-400">
+            <span className="text-xs text-gray-400">
               DB Query Time: <span className="font-semibold text-green-600">{queryTime} ms</span>
+            </span>
+          )}
+          
+          {cacheStatus && (
+            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+              cacheStatus === 'HIT' 
+                ? 'bg-green-100 text-green-700' 
+                : 'bg-orange-100 text-orange-600'
+            }`}>
+              Cache: {cacheStatus}
             </span>
           )}
         </div>
