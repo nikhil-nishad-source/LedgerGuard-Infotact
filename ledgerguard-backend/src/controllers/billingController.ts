@@ -6,6 +6,8 @@ import invoiceSchema from "../models/Invoice";
 import { Worker } from "worker_threads";
 import path from "path";
 import { acquireLock, releaseLock, RedisLock } from "../utils/redisLock";
+import { getCache, setCache, deleteCache } from "../utils/redisCache";
+import { performance } from "perf_hooks";
 
 interface MongooseError extends Error {
   code?: number;
@@ -152,6 +154,9 @@ export const createInvoice = async (
     await newInvoice.save({ session });
     await session.commitTransaction();
 
+    // Cache invalidate karo
+    await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
+
     const io = req.app.get("io");
     if (io) {
       io.to(`tenant_${tenantId}`).emit("invoice_created", newInvoice);
@@ -227,18 +232,23 @@ export const getInvoices = async (
       return;
     }
 
-    const db = await getTenantConnection(tenantId);
-    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
-
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 10;
     const skip = (page - 1) * limit;
+    const cacheKey = `invoices:${tenantId}:page:${page}:limit:${limit}`;
+
+    // Check Redis Cache first
+    const cachedData = await getCache<unknown>(cacheKey);
+    if (cachedData) {
+      res.setHeader("X-Cache", "HIT");
+      res.status(200).json(cachedData);
+      return;
+    }
+
+    const db = await getTenantConnection(tenantId);
+    const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
     const totalInvoices = await Invoice.countDocuments({});
-
-    // OPTIMIZATION 1: Use .lean() for faster reads (returns plain JS objects)
-    // OPTIMIZATION 2: Use .select() to fetch only required fields
-    // OPTIMIZATION 3: Use .skip() and .limit() for pagination
     const queryStart = performance.now();
     const invoices = await Invoice.find({})
       .select("clientName amount status idempotencyKey createdAt")
@@ -249,10 +259,7 @@ export const getInvoices = async (
       .exec();
     const queryTime = performance.now() - queryStart;
 
-    res.setHeader("X-DB-Query-Time-ms", queryTime.toFixed(3));
-    console.log(`Invoice DB Query Time: ${queryTime.toFixed(3)} ms`);
-
-    res.status(200).json({
+    const responseData = {
       invoices,
       pagination: {
         currentPage: page,
@@ -260,9 +267,15 @@ export const getInvoices = async (
         totalInvoices,
         limit,
       },
-    });
+    };
+
+    // Save to Redis Cache (60 seconds)
+    await setCache(cacheKey, responseData, 60);
+
+    res.setHeader("X-Cache", "MISS");
+    res.setHeader("X-DB-Query-Time-ms", queryTime.toFixed(3));
+    res.status(200).json(responseData);
   } catch (error) {
-    console.error("Get invoices error:", error);
     res.status(500).json({ message: "Error fetching invoices" });
   }
 };
@@ -450,6 +463,9 @@ export const updateInvoiceStatus = async (
     await invoice.save({ session });
     await session.commitTransaction();
 
+    // Cache invalidate karo
+    await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
+
     const io = req.app.get("io");
     if (io) {
       io.to(`tenant_${tenantId}`).emit("invoice_updated", invoice);
@@ -508,6 +524,9 @@ export const deleteInvoice = async (
       res.status(404).json({ message: "Invoice not found" });
       return;
     }
+
+    // Cache invalidate karo
+    await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
 
     const io = req.app.get("io");
     if (io) {
