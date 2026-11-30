@@ -238,9 +238,14 @@ export const getInvoices = async (
     const cacheKey = `invoices:${tenantId}:page:${page}:limit:${limit}`;
 
     // Check Redis Cache first
-    const cachedData = await getCache<unknown>(cacheKey);
+    const cachedData = await getCache<{
+      invoices: unknown[];
+      pagination: { currentPage: number; totalPages: number; totalInvoices: number; limit: number };
+    }>(cacheKey);
+
     if (cachedData) {
       res.setHeader("X-Cache", "HIT");
+      res.setHeader("Access-Control-Expose-Headers", "X-Cache, X-DB-Query-Time-ms");
       res.status(200).json(cachedData);
       return;
     }
@@ -269,13 +274,14 @@ export const getInvoices = async (
       },
     };
 
-    // Save to Redis Cache (60 seconds)
     await setCache(cacheKey, responseData, 60);
 
     res.setHeader("X-Cache", "MISS");
     res.setHeader("X-DB-Query-Time-ms", queryTime.toFixed(3));
+    res.setHeader("Access-Control-Expose-Headers", "X-Cache, X-DB-Query-Time-ms");
     res.status(200).json(responseData);
   } catch (error) {
+    console.error("Get invoices error:", error);
     res.status(500).json({ message: "Error fetching invoices" });
   }
 };
