@@ -29,4 +29,25 @@ export interface BillingReportMetrics {
 export interface BillingAnalytics {
   overview?: BillingOverview;
   reportMetrics?: BillingReportMetrics;
+  dailyAnalytics?: Array<{
+    _id: string;
+    totalInvoices: number;
+    totalRevenue: number;
+    paidRevenue: number;
+    pendingAmount: number;
+  }>;
+  yearlyAnalytics?: Array<{
+    _id: string;
+    totalInvoices: number;
+    totalRevenue: number;
+    paidRevenue: number;
+    pendingAmount: number;
+  }>;
+}
+
+export type AnalyticsRange = '7d' | '14d' | '1m' | '3m' | '6m' | '1y' | 'all' | 'custom';
+
+export interface CustomRange {
+  startDate: string;
+  endDate: string;
 }

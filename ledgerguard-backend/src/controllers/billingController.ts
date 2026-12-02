@@ -300,10 +300,22 @@ export const getAnalytics = async (
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
+    // Parse date filters from query
+    const { startDate, endDate } = req.query;
+
+    // Build match stage for date range
+    const dateMatch: Record<string, unknown> = {};
+    if (startDate || endDate) {
+      dateMatch.createdAt = {};
+      if (startDate) (dateMatch.createdAt as Record<string, unknown>).$gte = new Date(startDate as string);
+      if (endDate) (dateMatch.createdAt as Record<string, unknown>).$lte = new Date(endDate as string);
+    }
+
     const result = await Invoice.aggregate([
       {
         $facet: {
           overview: [
+            { $match: dateMatch },
             {
               $group: {
                 _id: null,
@@ -337,27 +349,30 @@ export const getAnalytics = async (
               },
             },
           ],
-          monthlyAnalytics: [
-            { $match: { createdAt: { $type: "date" } } },
+          dailyAnalytics: [
+            { $match: { createdAt: { $type: "date" }, ...dateMatch } },
             {
               $group: {
-                _id: { $dateToString: { format: "%Y-%m", date: "$createdAt" } },
+                _id: {
+                  $dateToString: {
+                    format: "%Y-%m-%d",
+                    date: "$createdAt",
+                  },
+                },
                 totalInvoices: { $sum: 1 },
                 totalRevenue: { $sum: "$amount" },
                 paidRevenue: {
                   $sum: { $cond: [{ $eq: ["$status", "paid"] }, "$amount", 0] },
                 },
                 pendingAmount: {
-                  $sum: {
-                    $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0],
-                  },
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, "$amount", 0] },
                 },
               },
             },
             { $sort: { _id: 1 } },
           ],
           yearlyAnalytics: [
-            { $match: { createdAt: { $type: "date" } } },
+            { $match: { createdAt: { $type: "date" }, ...dateMatch } },
             {
               $group: {
                 _id: { $dateToString: { format: "%Y", date: "$createdAt" } },
@@ -388,14 +403,14 @@ export const getAnalytics = async (
       pendingInvoices: 0,
     };
 
-    const monthlyAnalytics = result[0]?.monthlyAnalytics || [];
-    const reportMetrics = await runReportWorker({ overview, monthlyAnalytics });
+    const dailyAnalytics = result[0]?.dailyAnalytics || [];
+    const reportMetrics = await runReportWorker({ overview, monthlyAnalytics: dailyAnalytics });
 
     res.status(200).json({
       success: true,
       tenantId,
       overview,
-      monthlyAnalytics,
+      dailyAnalytics,
       yearlyAnalytics: result[0]?.yearlyAnalytics || [],
       reportMetrics,
     });
