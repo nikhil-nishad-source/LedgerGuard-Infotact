@@ -23,20 +23,18 @@ const Navbar = () => {
 
   return (
     <header
-      className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 sticky top-0 z-10"
+      className="sticky top-0 z-10 flex h-[68px] items-center justify-between px-4 sm:px-6 lg:px-8"
       style={{
-        background: 'var(--surface)',
-        backdropFilter: 'blur(12px)',
+        background: 'var(--surface-solid)',
         borderBottom: '1px solid var(--border-color)',
-        boxShadow: '0 2px 16px rgba(66,103,212,0.07)',
       }}
     >
-      <form onSubmit={handleSearch} className="flex-1 max-w-xs sm:max-w-sm lg:max-w-md md:ml-6">
+      <form onSubmit={handleSearch} className="max-w-xs flex-1 sm:max-w-sm lg:max-w-md">
         <div
-          className="flex items-center gap-2 px-3 py-2 rounded-xl"
+          className="flex items-center gap-2 rounded-lg px-3 py-2"
           style={{
             background: 'var(--surface-muted)',
-            border: '1.5px solid var(--border-color)',
+            border: '1px solid var(--border-color)',
           }}
         >
           <Search size={16} style={{ color: 'var(--text-secondary)' }} />
@@ -45,13 +43,13 @@ const Navbar = () => {
             placeholder="Search transactions, tenants..."
             value={globalSearch}
             onChange={(e) => setGlobalSearch(e.target.value)}
-            className="bg-transparent border-none outline-none w-full text-sm"
+            className="w-full border-none bg-transparent text-sm outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
         </div>
       </form>
 
-      <div className="flex items-center gap-4 ml-4">
+      <div className="ml-4 flex items-center gap-3">
         <button
           type="button"
           onClick={toggleTheme}
@@ -65,31 +63,21 @@ const Navbar = () => {
 
         <button className="relative p-1" style={{ color: 'var(--text-secondary)' }} aria-label="Notifications">
           <Bell size={20} />
-          <span
-            className="absolute -top-0.5 -right-0.5 text-white text-[10px] rounded-full h-4 w-4 flex items-center justify-center font-bold"
-            style={{ background: 'linear-gradient(135deg, #3b5fe2, #5b7ff5)' }}
-          >
+          <span className="absolute -right-1 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold text-white">
             3
           </span>
         </button>
 
         <div
-          className="flex items-center gap-2 pl-4"
-          style={{ borderLeft: '1.5px solid var(--border-color)' }}
+          className="flex items-center gap-3 rounded-xl px-3 py-1.5"
+          style={{ border: '1px solid var(--border-color)' }}
         >
-          <div
-            className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
-            style={{ background: 'linear-gradient(135deg, #3b5fe2 0%, #6a8ef0 100%)' }}
-          >
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
             {initial}
           </div>
           <div className="hidden sm:block">
-            <p className="theme-text text-sm font-semibold leading-tight">
-              {userName}
-            </p>
-            <p className="theme-muted text-xs">
-              {userRole}
-            </p>
+            <p className="theme-text text-sm font-bold leading-tight">{userName}</p>
+            <p className="theme-muted text-[11px] font-semibold uppercase">{userRole}</p>
           </div>
         </div>
       </div>
