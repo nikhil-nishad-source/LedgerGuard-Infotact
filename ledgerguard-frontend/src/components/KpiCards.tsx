@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock3, DollarSign, FileText, TrendingUp, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import { CheckCircle2, Clock3, DollarSign, FileText, TrendingUp } from 'lucide-react';
 import type { BillingOverview, BillingReportMetrics } from '../types/billing';
 
 interface KpiCardsProps {
@@ -13,6 +13,13 @@ const formatCurrency = (value: number | undefined) => (
 const formatCount = (value: number | undefined) => (
   value === undefined ? '—' : value.toLocaleString()
 );
+
+const labelColors: Record<string, string> = {
+  green: '#059669',
+  blue: '#2563eb',
+  amber: '#d97706',
+  purple: '#7c3aed',
+};
 
 const KpiCards = ({ overview, reportMetrics }: KpiCardsProps) => {
   const cards = [
@@ -69,32 +76,19 @@ const KpiCards = ({ overview, reportMetrics }: KpiCardsProps) => {
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
       {cards.map((card, index) => {
         const Icon = card.icon;
-        // Upar 3 cards (index 0,1,2) => lg:col-span-2 (har ek 1/3 width)
-        // Neeche 2 cards (index 3,4) => lg:col-span-3 (har ek 1/2 width)
+        const accent = labelColors[card.color];
         const colSpan = index < 3 ? 'lg:col-span-2' : 'lg:col-span-3';
-        const TrendIcon = card.isPositive ? ArrowUpRight : ArrowDownRight;
-
         return (
-          <article
-            key={card.label}
-            className={`kpi-card rounded-2xl p-5 sm:p-6 ${colSpan}`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="theme-muted text-sm font-medium">{card.label}</p>
-                <p className="theme-text mt-2 text-2xl font-bold">{card.value}</p>
-              </div>
-              <span className={`kpi-icon kpi-icon-${card.color} rounded-xl p-3`}>
-                <Icon size={21} aria-hidden="true" />
-              </span>
+          <article key={card.label} className={`kpi-card rounded-xl px-4 py-3.5 ${colSpan}`}>
+            <div className="flex items-center gap-1.5" style={{ color: accent }}>
+              <Icon size={13} aria-hidden="true" />
+              <p className="text-[10px] font-bold uppercase tracking-wider">{card.label}</p>
             </div>
-            <div className={`mt-4 inline-flex items-center gap-1 rounded-lg ${card.bgColor} px-3 py-1.5 text-xs font-semibold ${card.textColor}`}>
-              <TrendIcon size={14} />
-              <span>{card.caption}</span>
-            </div>
+            <p className="theme-text mt-1.5 text-[26px] font-extrabold leading-tight">{card.value}</p>
+            <p className="theme-muted mt-1 text-[10px]">{card.caption}</p>
           </article>
         );
       })}

@@ -26,6 +26,9 @@ ChartJS.register(
   ArcElement
 );
 
+ChartJS.defaults.font.family = "'Plus Jakarta Sans', system-ui, sans-serif";
+ChartJS.defaults.font.size = 11;
+
 interface AnalyticsCharts {
   revenue: ChartData<'bar'>;
   invoiceDistribution: ChartData<'doughnut'>;
@@ -37,6 +40,8 @@ const Analytics = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const { theme } = useTheme();
   const textColor = theme === 'dark' ? '#e7edff' : '#1a2340';
+  const mutedColor = theme === 'dark' ? '#a4b1cc' : '#8a94ad';
+  const gridColor = theme === 'dark' ? '#2b3b58' : '#e9edf5';
 
   useEffect(() => {
     const fetchAnalytics = async () => {
@@ -56,8 +61,9 @@ const Analytics = () => {
               {
                 label: 'Paid Revenue ($)',
                 data: [overview.paidRevenue ?? 0],
-                backgroundColor: '#22c55e',
-                borderRadius: 8,
+                backgroundColor: '#2b5ce6',
+                borderRadius: 10,
+                maxBarThickness: 120,
               },
             ],
           },
@@ -66,8 +72,10 @@ const Analytics = () => {
             datasets: [
               {
                 data: [overview.paidInvoices ?? 0, overview.pendingInvoices ?? 0],
-                backgroundColor: ['#3b5fe2', '#f87171'],
+                backgroundColor: ['#2b5ce6', '#f5b800'],
                 borderWidth: 0,
+                borderRadius: 6,
+                spacing: 2,
               },
             ],
           },
@@ -82,20 +90,44 @@ const Analytics = () => {
 
   const options: ChartOptions<'bar'> = {
     responsive: true,
+    maintainAspectRatio: false,
     plugins: {
-      legend: { position: 'top', labels: { color: textColor } },
+      legend: {
+        position: 'top',
+        align: 'end',
+        labels: { color: mutedColor, usePointStyle: true, pointStyle: 'line', boxWidth: 22, boxHeight: 3 },
+      },
     },
     scales: {
-      x: { ticks: { color: textColor }, grid: { color: theme === 'dark' ? '#2b3b58' : '#e5eaf5' } },
-      y: { ticks: { color: textColor }, grid: { color: theme === 'dark' ? '#2b3b58' : '#e5eaf5' } },
+      x: { ticks: { color: mutedColor }, grid: { display: false }, border: { display: false } },
+      y: {
+        ticks: { color: mutedColor, maxTicksLimit: 6 },
+        grid: { color: gridColor, borderDash: [4, 4] },
+        border: { display: false },
+      },
     },
   };
   const doughnutOptions: ChartOptions<'doughnut'> = {
     responsive: true,
+    maintainAspectRatio: false,
+    rotation: -90,
+    circumference: 180,
+    cutout: '74%',
     plugins: {
-      legend: { position: 'top', labels: { color: textColor } },
+      legend: { display: false },
     },
   };
+
+  const revenueValue = chartData?.revenue.datasets[0].data[0] ?? 0;
+  const [paidCount, pendingCount] = (chartData?.invoiceDistribution.datasets[0].data ?? [0, 0]) as number[];
+  const totalCount = paidCount + pendingCount;
+  const paidPercent = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
+
+  const statBoxes = [
+    { label: 'Total', value: totalCount },
+    { label: 'Paid', value: paidCount },
+    { label: 'Pending', value: pendingCount },
+  ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -109,16 +141,60 @@ const Analytics = () => {
           {errorMessage}
         </p>
       ) : chartData ? (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <section className="kpi-card rounded-xl p-6">
-            <h3 className="theme-text mb-4 text-lg font-semibold">Total Revenue Generated</h3>
-            <Bar options={options} data={chartData.revenue} />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.9fr_1fr]">
+          <section className="kpi-card rounded-2xl px-5 py-4">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h3 className="theme-text text-[15px] font-bold">Total Revenue Generated</h3>
+              <span className="theme-muted text-xs">Paid · to date</span>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <p className="theme-text text-3xl font-extrabold">{Number(revenueValue).toLocaleString()}</p>
+              <span className="theme-muted text-xs">paid revenue ($)</span>
+            </div>
+            <div className="mt-2 h-64">
+              <Bar options={options} data={chartData.revenue} />
+            </div>
           </section>
 
-          <section className="kpi-card flex flex-col items-center justify-center rounded-xl p-6">
-            <h3 className="theme-text mb-4 w-full text-left text-lg font-semibold">Invoice Distribution</h3>
-            <div className="h-64 w-64">
+          <section className="kpi-card flex flex-col rounded-2xl px-5 py-4">
+            <div className="flex items-center justify-between">
+              <h3 className="theme-text text-[15px] font-bold">Invoice Distribution</h3>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{ background: '#fdf1c7', color: '#a16207' }}
+              >
+                Live
+              </span>
+            </div>
+
+            <div className="relative mx-auto mt-4 h-40 w-full max-w-[280px]">
               <Doughnut options={doughnutOptions} data={chartData.invoiceDistribution} />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 text-center">
+                <p className="theme-text text-3xl font-extrabold leading-none">{paidPercent}%</p>
+                <p className="theme-muted mt-1 text-[11px]">of invoices paid</p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-3 gap-2">
+              {statBoxes.map((box) => (
+                <div
+                  key={box.label}
+                  className="rounded-xl py-2 text-center"
+                  style={{ background: 'var(--surface-muted)' }}
+                >
+                  <p className="theme-text text-base font-bold">{box.value.toLocaleString()}</p>
+                  <p className="theme-muted text-[11px]">{box.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex items-center justify-center gap-5 text-[11px]" style={{ color: textColor }}>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-5 rounded-full" style={{ background: '#2b5ce6' }} /> Paid Invoices
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2 w-5 rounded-full" style={{ background: '#f5b800' }} /> Pending Invoices
+              </span>
             </div>
           </section>
         </div>

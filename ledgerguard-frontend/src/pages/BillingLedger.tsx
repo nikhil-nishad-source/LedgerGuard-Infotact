@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import axios from 'axios';
-import { AlertCircle, CheckCircle, FileText, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, FileText, Plus, Search, Trash2 } from 'lucide-react';
 import type { BillingInvoice, UserInfo } from '../types/billing';
 
 interface InvoiceApiError {
@@ -140,154 +140,217 @@ const BillingLedger = () => {
     return matchesSearch && matchesStatus;
   });
 
+  const avatarPalette = [
+    { bg: '#d1fae5', fg: '#047857' },
+    { bg: '#ffedd5', fg: '#c2410c' },
+    { bg: '#e0e7ff', fg: '#4338ca' },
+    { bg: '#cffafe', fg: '#0e7490' },
+    { bg: '#f3e8ff', fg: '#7e22ce' },
+    { bg: '#fee2e2', fg: '#b91c1c' },
+    { bg: '#fce7f3', fg: '#be185d' },
+    { bg: '#fef3c7', fg: '#b45309' },
+  ];
+
+  const statusTabs = [
+    { key: 'all', label: 'All', count: invoices.length },
+    { key: 'paid', label: 'Paid', count: invoices.filter((i) => i.status === 'paid').length },
+    { key: 'pending', label: 'Pending', count: invoices.filter((i) => i.status !== 'paid').length },
+  ];
+
+  const headCell = 'px-4 py-3 text-[10px] font-bold uppercase tracking-wider theme-muted';
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="theme-text text-2xl font-bold">Billing Ledger</h2>
-          <p className="theme-muted">Manage your transactions and invoices.</p>
-        </div>
-        <button
-          onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
-          className="flex shrink-0 items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white transition-colors hover:bg-blue-700"
-        >
-          <Plus size={18} aria-hidden="true" />
-          <span>Create Invoice</span>
-        </button>
-      </div>
+    <div className="mx-auto max-w-6xl">
+      <div className="theme-surface rounded-2xl border p-5">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <h2 className="theme-text text-[17px] font-extrabold">Billing Ledger</h2>
 
-      <div className="mb-4 flex flex-col gap-4 sm:flex-row">
-        <input
-          type="text"
-          placeholder="Search by client name..."
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
-          className="theme-input w-full rounded-lg border px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 sm:w-72"
-        />
-        <select
-          value={statusFilter}
-          onChange={(event) => setStatusFilter(event.target.value)}
-          className="theme-input rounded-lg border px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-        >
-          <option value="all">All Statuses</option>
-          <option value="paid">Paid Only</option>
-          <option value="pending">Pending Only</option>
-        </select>
-      </div>
+          <div
+            className="flex w-full items-center gap-2 rounded-lg border px-3 py-2 sm:w-72"
+            style={{ background: 'var(--surface-solid)', borderColor: 'var(--border-color)' }}
+          >
+            <Search size={14} className="theme-muted" aria-hidden="true" />
+            <input
+              type="text"
+              placeholder="Search by client name..."
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              className="theme-text w-full bg-transparent text-xs outline-none"
+            />
+          </div>
 
-      <div className="theme-surface overflow-x-auto rounded-xl border shadow-sm">
-        <table className="w-full min-w-[640px] text-left">
-          <thead className="theme-table-head border-b">
-            <tr>
-              <th className="theme-muted px-6 py-4 text-sm font-semibold">Client Name</th>
-              <th className="theme-muted px-6 py-4 text-sm font-semibold">Amount</th>
-              <th className="theme-muted px-6 py-4 text-sm font-semibold">Status</th>
-              <th className="theme-muted px-6 py-4 text-sm font-semibold">Date</th>
-              <th className="theme-muted px-6 py-4 text-sm font-semibold">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredInvoices.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="theme-muted px-6 py-10 text-center">
-                  <FileText size={40} className="mx-auto mb-2 text-gray-400" aria-hidden="true" />
-                  No invoices found.
-                </td>
-              </tr>
-            ) : filteredInvoices.map((invoice) => (
-              <tr key={invoice._id} className="theme-table-row border-b">
-                <td className="theme-text px-6 py-4 font-medium">{invoice.clientName}</td>
-                <td className="theme-muted px-6 py-4">${invoice.amount.toFixed(2)}</td>
-                <td className="px-6 py-4">
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                    invoice.status === 'paid' ? 'invoice-status-paid' : 'invoice-status-pending'
-                  }`}>
-                    {invoice.status.toUpperCase()}
-                  </span>
-                </td>
-                <td className="theme-muted px-6 py-4 text-sm">
-                  {new Date(invoice.createdAt).toLocaleDateString()}
-                </td>
-                <td className="px-6 py-4">
-                  <div className="flex items-center gap-2">
-                    {invoice.status === 'pending' ? (
-                      <button
-                        onClick={() => handleMarkAsPaid(invoice._id)}
-                        className="flex items-center gap-1 rounded-lg bg-green-100 px-3 py-1 text-xs font-semibold text-green-700 transition-colors hover:bg-green-200"
-                      >
-                        <CheckCircle size={14} aria-hidden="true" />
-                        Mark as Paid
-                      </button>
-                    ) : (
-                      <span className="theme-muted text-xs">Completed</span>
-                    )}
-                    <button
-                      onClick={() => handleDeleteInvoice(invoice._id)}
-                      className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50"
-                      title="Delete Invoice"
-                      aria-label={`Delete invoice for ${invoice.clientName}`}
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <div
+              className="flex items-center gap-1 rounded-lg border p-1"
+              style={{ background: 'var(--surface-muted)', borderColor: 'var(--border-color)' }}
+              role="group"
+              aria-label="Filter by status"
+            >
+              {statusTabs.map((tab) => {
+                const active = statusFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key)}
+                    className={`flex items-center gap-1.5 rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      active ? 'border border-blue-200 bg-blue-50 text-blue-700' : 'theme-muted border border-transparent'
+                    }`}
+                  >
+                    {tab.label}
+                    <span
+                      className="rounded-full px-1.5 text-[10px]"
+                      style={{ background: active ? '#dbeafe' : 'var(--border-color)' }}
                     >
-                      <Trash2 size={16} aria-hidden="true" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* Pagination & Performance Indicators */}
-      <div className="theme-surface flex flex-col items-center justify-between gap-4 rounded-xl border px-6 py-4 sm:flex-row">
-        <div className="theme-muted flex flex-wrap items-center gap-3 text-sm">
-          <span>
-            Showing <span className="font-semibold">{invoices.length}</span> of{' '}
-            <span className="font-semibold">{totalInvoices}</span> invoices
-          </span>
-          
-          {queryTime && (
-            <span className="text-xs text-gray-400">
-              DB Query Time: <span className="font-semibold text-green-600">{queryTime} ms</span>
-            </span>
-          )}
-          
-          {cacheStatus && (
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-              cacheStatus === 'HIT' 
-                ? 'bg-green-100 text-green-700' 
-                : 'bg-orange-100 text-orange-600'
-            }`}>
-              Cache: {cacheStatus}
-            </span>
-          )}
+            <button
+              onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>Create Invoice</span>
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => fetchInvoices(currentPage - 1)}
-            disabled={currentPage === 1}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
-              currentPage === 1
-                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-100'
-            }`}
-          >
-            Previous
-          </button>
-          <span className="theme-muted text-sm">
-            Page <span className="font-semibold">{currentPage}</span> of{' '}
-            <span className="font-semibold">{totalPages}</span>
-          </span>
-          <button
-            onClick={() => fetchInvoices(currentPage + 1)}
-            disabled={currentPage === totalPages || totalPages === 0}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-all ${
-              currentPage === totalPages || totalPages === 0
-                ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
-            }`}
-          >
-            Next
-          </button>
+
+        <div className="overflow-x-auto rounded-xl border" style={{ borderColor: 'var(--border-color)' }}>
+          <table className="w-full min-w-[680px] text-left">
+            <thead className="theme-table-head border-b">
+              <tr>
+                <th className={headCell}>Client</th>
+                <th className={headCell}>Amount</th>
+                <th className={headCell}>Status</th>
+                <th className={headCell}>Date</th>
+                <th className={`${headCell} text-right`}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="theme-muted px-6 py-10 text-center text-sm">
+                    <FileText size={36} className="mx-auto mb-2 text-gray-400" aria-hidden="true" />
+                    No invoices found.
+                  </td>
+                </tr>
+              ) : filteredInvoices.map((invoice) => {
+                const palette = avatarPalette[invoice.clientName.charCodeAt(0) % avatarPalette.length] ?? avatarPalette[0];
+                return (
+                  <tr key={invoice._id} className="theme-table-row border-b last:border-b-0">
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold"
+                          style={{ background: palette.bg, color: palette.fg }}
+                        >
+                          {invoice.clientName.charAt(0).toUpperCase()}
+                        </span>
+                        <div className="leading-tight">
+                          <p className="theme-text text-xs font-bold">{invoice.clientName}</p>
+                          <p className="theme-muted text-[9px] font-semibold uppercase tracking-wide">
+                            INV_{invoice._id.slice(-6)}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="theme-text px-4 py-2.5 text-xs font-bold">${invoice.amount.toFixed(2)}</td>
+                    <td className="px-4 py-2.5">
+                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        invoice.status === 'paid' ? 'invoice-status-paid' : 'invoice-status-pending'
+                      }`}>
+                        {invoice.status.toUpperCase()}
+                      </span>
+                    </td>
+                    <td className="theme-muted px-4 py-2.5 text-xs">
+                      {new Date(invoice.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center justify-end gap-2">
+                        {invoice.status === 'pending' ? (
+                          <button
+                            onClick={() => handleMarkAsPaid(invoice._id)}
+                            className="flex items-center gap-1 rounded-lg border border-green-200 bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700 transition-colors hover:bg-green-100"
+                          >
+                            <CheckCircle size={12} aria-hidden="true" />
+                            Mark as Paid
+                          </button>
+                        ) : (
+                          <span className="theme-muted text-[11px]">Completed</span>
+                        )}
+                        <button
+                          onClick={() => handleDeleteInvoice(invoice._id)}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-500 transition-colors hover:bg-red-100"
+                          title="Delete Invoice"
+                          aria-label={`Delete invoice for ${invoice.clientName}`}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination & Performance Indicators */}
+        <div className="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <div className="theme-muted flex flex-wrap items-center gap-3 text-xs">
+            <span>
+              Showing <span className="font-semibold">{invoices.length}</span> of{' '}
+              <span className="font-semibold">{totalInvoices}</span> invoices
+            </span>
+
+            {queryTime && (
+              <span className="text-[11px] text-gray-400">
+                DB Query Time: <span className="font-semibold text-green-600">{queryTime} ms</span>
+              </span>
+            )}
+
+            {cacheStatus && (
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                cacheStatus === 'HIT'
+                  ? 'bg-green-100 text-green-700'
+                  : 'bg-orange-100 text-orange-600'
+              }`}>
+                Cache: {cacheStatus}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => fetchInvoices(currentPage - 1)}
+              disabled={currentPage === 1}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                currentPage === 1
+                  ? 'cursor-not-allowed bg-gray-200 text-gray-400'
+                  : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-100'
+              }`}
+            >
+              Previous
+            </button>
+            <span className="theme-muted text-xs">
+              Page <span className="font-semibold">{currentPage}</span> of{' '}
+              <span className="font-semibold">{totalPages}</span>
+            </span>
+            <button
+              onClick={() => fetchInvoices(currentPage + 1)}
+              disabled={currentPage === totalPages || totalPages === 0}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                currentPage === totalPages || totalPages === 0
+                  ? 'cursor-not-allowed bg-gray-200 text-gray-400'
+                  : 'bg-blue-600 text-white hover:bg-blue-700'
+              }`}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 

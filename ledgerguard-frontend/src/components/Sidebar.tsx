@@ -22,26 +22,26 @@ const Sidebar = () => {
         className="fixed left-0 top-0 z-20 hidden h-screen w-64 flex-col md:flex"
         style={{ background: 'var(--sidebar-bg)', borderRight: '1px solid var(--sidebar-border)' }}
       >
-        <div
-          className="flex h-16 items-center gap-3 px-6"
-          style={{ borderBottom: '1px solid var(--sidebar-border)' }}
-        >
+        <div className="flex items-center gap-3 px-5 pb-3 pt-5">
           <div
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
-            style={{ background: 'linear-gradient(135deg, #4267d4 0%, #6a8ef0 100%)' }}
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg"
+            style={{ background: '#eaf6ff', border: '1px solid #cfe8fa' }}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 2L2 7l10 5 10-5-10-5z" fill="white" opacity="0.9" />
-              <path d="M2 17l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" fill="none" />
-              <path d="M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" fill="none" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L2 7l10 5 10-5-10-5z" fill="#0ea5e9" />
+              <path d="M2 17l10 5 10-5" stroke="#0ea5e9" strokeWidth="2" strokeLinecap="round" fill="none" />
+              <path d="M2 12l10 5 10-5" stroke="#0ea5e9" strokeWidth="2" strokeLinecap="round" fill="none" />
             </svg>
           </div>
-          <h1 className="text-lg font-bold tracking-wide" style={{ color: '#a8bfff' }}>
-            LedgerGuard
-          </h1>
+          <div className="leading-tight">
+            <h1 className="theme-text text-[15px] font-bold">LedgerGuard</h1>
+            <p className="text-[10px] font-semibold tracking-[0.16em] text-blue-600">ENTERPRISE BILLING</p>
+          </div>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5" aria-label="Main navigation">
+        <p className="theme-muted px-6 pb-2 pt-4 text-[10px] font-semibold tracking-[0.18em]">MAIN MENU</p>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3" aria-label="Main navigation">
           {menuItems.map(({ name, path, icon: Icon }) => {
             const active = isActive(path);
             return (
@@ -49,16 +49,10 @@ const Sidebar = () => {
                 key={name}
                 to={path}
                 aria-current={active ? 'page' : undefined}
-                className={`sidebar-link flex items-center gap-3 rounded-xl px-4 py-3 transition-all duration-200${active ? ' sidebar-link-active' : ''}`}
+                className={`sidebar-link flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150${active ? ' sidebar-link-active' : ''}`}
               >
-                <Icon size={19} aria-hidden="true" />
-                <span className="text-sm font-medium">{name}</span>
-                {active && (
-                  <span
-                    className="ml-auto h-1.5 w-1.5 rounded-full"
-                    style={{ background: '#a8bfff' }}
-                  />
-                )}
+                <Icon size={18} aria-hidden="true" />
+                <span className="text-[13px] font-semibold">{name}</span>
               </Link>
             );
           })}
@@ -67,10 +61,10 @@ const Sidebar = () => {
         <div className="p-3" style={{ borderTop: '1px solid var(--sidebar-border)' }}>
           <button
             onClick={() => navigate('/login')}
-            className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-red-400 transition-colors hover:bg-red-400/10"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-red-500 transition-colors hover:bg-red-500/10"
           >
-            <LogOut size={19} aria-hidden="true" />
-            <span className="text-sm font-medium">Logout</span>
+            <LogOut size={18} aria-hidden="true" />
+            <span className="text-[13px] font-semibold">Logout</span>
           </button>
         </div>
       </aside>
@@ -91,7 +85,7 @@ const Sidebar = () => {
               to={path}
               aria-current={active ? 'page' : undefined}
               className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5"
-              style={{ color: active ? '#8eabff' : 'var(--sidebar-text)' }}
+              style={{ color: active ? 'var(--sidebar-active-text)' : 'var(--sidebar-text)' }}
             >
               <Icon size={20} aria-hidden="true" />
               <span className="truncate text-[10px] font-medium">
@@ -102,7 +96,7 @@ const Sidebar = () => {
         })}
         <button
           onClick={() => navigate('/login')}
-          className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-red-400"
+          className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-red-500"
         >
           <LogOut size={20} aria-hidden="true" />
           <span className="text-[10px] font-medium">Logout</span>
