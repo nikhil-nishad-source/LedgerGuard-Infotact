@@ -98,7 +98,7 @@ const Analytics = () => {
         }
 
         const { data } = await axios.get<BillingAnalytics>(
-          '${import.meta.env.VITE_API_URL}/api/billing/analytics',
+          `${import.meta.env.VITE_API_URL}/api/billing/analytics`,
           { ...config, params }
         );
         const overview = data.overview ?? {};

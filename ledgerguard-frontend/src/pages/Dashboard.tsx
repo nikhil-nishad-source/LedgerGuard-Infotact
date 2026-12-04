@@ -19,7 +19,7 @@ const Dashboard = () => {
         setErrorMessage('');
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
         const { data } = await axios.get<BillingAnalytics>(
-          '${import.meta.env.VITE_API_URL}/api/billing/analytics',
+          `${import.meta.env.VITE_API_URL}/api/billing/analytics`,
           config
         );
         setAnalyticsData(data);

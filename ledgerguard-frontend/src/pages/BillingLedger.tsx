@@ -64,7 +64,7 @@ const BillingLedger = () => {
   useEffect(() => {
     void fetchInvoices(1);
 
-    const socket = io('${import.meta.env.VITE_API_URL}', {
+    const socket = io(`${import.meta.env.VITE_API_URL}`, {
       auth: { token: userInfo.token },
     });
     socket.on('invoice_created', () => fetchInvoices(currentPage));
@@ -84,7 +84,7 @@ const BillingLedger = () => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
       await axios.post(
-        '${import.meta.env.VITE_API_URL}/api/billing',
+        `${import.meta.env.VITE_API_URL}/api/billing`,
         {
           clientName,
           amount: Number(amount),
