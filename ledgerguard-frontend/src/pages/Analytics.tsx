@@ -89,7 +89,7 @@ const Analytics = () => {
       try {
         setErrorMessage('');
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-        
+
         let params = {};
         if (range === 'custom' && customStart && customEnd) {
           params = { startDate: customStart, endDate: customEnd };
@@ -177,8 +177,8 @@ const Analytics = () => {
       },
       y: {
         ticks: { color: mutedColor, maxTicksLimit: 5 },
-        grid: { color: gridColor, borderDash: [4, 4] as number[] },
-        border: { display: false },
+        grid: { color: gridColor },
+        border: { display: false, dash: [4, 4] },
         beginAtZero: true,
       },
     },
