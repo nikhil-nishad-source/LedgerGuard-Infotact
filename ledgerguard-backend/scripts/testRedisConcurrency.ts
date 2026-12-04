@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-const API_URL: string = "http://localhost:5000/api/billing/";
+const API_URL: string = "${import.meta.env.VITE_API_URL}/api/billing/";
 const TOKEN: string | undefined = process.env.BENCHMARK_TOKEN;
 
 if (!TOKEN) {

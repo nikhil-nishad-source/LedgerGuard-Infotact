@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { performance } from "perf_hooks";
 
-const API_URL = "http://localhost:5000/api/billing?page=1&limit=10";
+const API_URL = "${import.meta.env.VITE_API_URL}/api/billing?page=1&limit=10";
 const TOKEN = process.env.BENCHMARK_TOKEN;
 
 const WARMUP_REQUESTS = 5;
