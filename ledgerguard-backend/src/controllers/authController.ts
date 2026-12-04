@@ -4,13 +4,12 @@ import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 
-const privateKey = fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
+const getPrivateKey = (): string => {
+  return fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
+};
 
 const generateToken = (id: string, tenantId: string): string => {
-  return jwt.sign({ id, tenantId }, privateKey, { 
-    algorithm: 'RS256', 
-    expiresIn: '30d' 
-  });
+  return jwt.sign({ id, tenantId }, getPrivateKey(), { algorithm: 'RS256', expiresIn: '30d' });
 };
 
 export const registerUser = async (req: Request, res: Response): Promise<void> => {
