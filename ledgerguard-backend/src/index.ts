@@ -1,4 +1,8 @@
 import { ensureKeys } from './ensureKeys';
+
+// Sabse pehle keys generate kar (agar nahi hain toh)
+ensureKeys();
+
 import express, { Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import http from 'http';
@@ -10,7 +14,7 @@ import fs from 'fs';
 import path from 'path';
 
 import connectDB from './config/db';
-import { connectRedis } from './config/redis'; 
+import { connectRedis } from './config/redis';
 import authRoutes from './routes/authRoutes';
 import tenantRoutes from './routes/tenantRoutes';
 import billingRoutes from './routes/billingRoutes';
@@ -25,7 +29,10 @@ const io = new Server(httpServer, {
 
 app.set('io', io);
 
-const publicKey = fs.readFileSync(path.join(__dirname, '../public.pem'), 'utf8');
+// Lazy load public key (function ke andar)
+const getPublicKey = (): string => {
+  return fs.readFileSync(path.join(__dirname, '../public.pem'), 'utf8');
+};
 
 io.use((socket, next) => {
   const token = socket.handshake.auth.token;
@@ -33,7 +40,10 @@ io.use((socket, next) => {
     return next(new Error('Authentication error'));
   }
   try {
-    const decoded = jwt.verify(token, publicKey, { algorithms: ['RS256'] }) as any;
+    const decoded = jwt.verify(token, getPublicKey(), { algorithms: ['RS256'] }) as jwt.JwtPayload;
+    if (typeof decoded.tenantId !== 'string') {
+      return next(new Error('Authentication error'));
+    }
     socket.data.tenantId = decoded.tenantId;
     next();
   } catch (err) {
@@ -51,7 +61,6 @@ io.on('connection', (socket) => {
 
 app.use(cors());
 
-// Strict Login Rate Limiting to prevent brute-force
 const loginLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 5,
@@ -62,10 +71,7 @@ const loginLimiter = rateLimit({
 });
 
 app.use(express.json());
-
-// Apply limiter ONLY to the login route before general auth routes
 app.use('/api/auth/login', loginLimiter);
-
 app.use('/api/auth', authRoutes);
 app.use('/api/tenant', tenantRoutes);
 app.use('/api/billing', billingRoutes);
@@ -76,11 +82,10 @@ app.get('/', (req: Request, res: Response) => {
 
 const PORT = process.env.PORT || 5000;
 
-// Server start function (DB + Redis dono connect karega)
 const startServer = async (): Promise<void> => {
   try {
     await connectDB();
-    await connectRedis();  // Redis connect call
+    await connectRedis();
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
@@ -89,5 +94,5 @@ const startServer = async (): Promise<void> => {
     process.exit(1);
   }
 };
-ensureKeys(); 
+
 startServer();
