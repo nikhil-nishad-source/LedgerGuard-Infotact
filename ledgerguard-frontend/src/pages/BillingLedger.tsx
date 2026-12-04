@@ -40,7 +40,7 @@ const BillingLedger = () => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
       const response = await axios.get(
-        `http://localhost:5000/api/billing?page=${page}&limit=10`,
+        `${import.meta.env.VITE_API_URL}/api/billing?page=${page}&limit=10`,
         config
       );
       const { data } = response;
@@ -64,7 +64,7 @@ const BillingLedger = () => {
   useEffect(() => {
     void fetchInvoices(1);
 
-    const socket = io('http://localhost:5000', {
+    const socket = io(`${import.meta.env.VITE_API_URL}`, {
       auth: { token: userInfo.token },
     });
     socket.on('invoice_created', () => fetchInvoices(currentPage));
@@ -84,7 +84,7 @@ const BillingLedger = () => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
       await axios.post(
-        'http://localhost:5000/api/billing',
+        `${import.meta.env.VITE_API_URL}/api/billing`,
         {
           clientName,
           amount: Number(amount),
@@ -116,7 +116,7 @@ const BillingLedger = () => {
   const handleMarkAsPaid = async (id: string) => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      await axios.put(`http://localhost:5000/api/billing/${id}`, { status: 'paid' }, config);
+      await axios.put(`${import.meta.env.VITE_API_URL}/api/billing/${id}`, { status: 'paid' }, config);
       await fetchInvoices(currentPage);
     } catch (error) {
       console.error('Error updating status', error);
@@ -127,7 +127,7 @@ const BillingLedger = () => {
     if (!window.confirm('Are you sure you want to delete this invoice?')) return;
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      await axios.delete(`http://localhost:5000/api/billing/${id}`, config);
+      await axios.delete(`${import.meta.env.VITE_API_URL}/api/billing/${id}`, config);
       await fetchInvoices(currentPage);
     } catch (error) {
       console.error('Error deleting invoice', error);
