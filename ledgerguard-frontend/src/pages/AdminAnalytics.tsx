@@ -66,8 +66,8 @@ const AdminAnalytics = () => {
         
         // Dono APIs ek saath call karo
         const [analyticsRes, overviewRes] = await Promise.all([
-          axios.get<AdminAnalyticsData>('http://localhost:5000/api/admin/analytics', config),
-          axios.get<AdminOverviewData>('http://localhost:5000/api/admin/overview', config)
+          axios.get<AdminAnalyticsData>(`${import.meta.env.VITE_API_URL}/api/admin/analytics`, config),
+          axios.get<AdminOverviewData>(`${import.meta.env.VITE_API_URL}/api/admin/overview`, config)
         ]);
         
         setAnalyticsData(analyticsRes.data);

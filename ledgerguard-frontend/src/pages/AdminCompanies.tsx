@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
 import { Building2, LogIn, Trash2, Calendar, Mail, User, Search, RefreshCw } from 'lucide-react';
 
 interface Tenant {
@@ -15,13 +14,12 @@ const AdminCompanies = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const userInfo = JSON.parse(sessionStorage.getItem('userInfo') || '{}');
-  const navigate = useNavigate();
 
   const fetchTenants = async () => {
     setLoading(true);
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      const { data } = await axios.get('http://localhost:5000/api/admin/tenants', config);
+      const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/tenants`, config);
       setTenants(data);
       setLoading(false);
     } catch (error) {
@@ -38,7 +36,7 @@ const AdminCompanies = () => {
     if (!window.confirm(`Are you sure you want to delete '${tenantId}'? This will drop the entire database!`)) return;
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      await axios.delete(`http://localhost:5000/api/admin/tenants/${tenantId}`, config);
+      await axios.delete(`${import.meta.env.VITE_API_URL}/api/admin/tenants/${tenantId}`, config);
       fetchTenants();
     } catch (error) {
       console.error('Error deleting tenant', error);
@@ -49,14 +47,13 @@ const AdminCompanies = () => {
   const handleImpersonate = async (tenantId: string) => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      const { data } = await axios.post('http://localhost:5000/api/admin/impersonate', { tenantId }, config);
-      
-      // Naye tab mein open karo
-      const impersonateUrl = `/impersonate-login?data=${encodeURIComponent(JSON.stringify(data))}`;
-      window.open(impersonateUrl, '_blank');
+      const { data } = await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/impersonate`, { tenantId }, config);
+
+      // Data ko sessionStorage mein daal de
+      sessionStorage.setItem('tempImpersonate', JSON.stringify(data));
+      window.open('/impersonate-login', '_blank');
     } catch (error) {
-      console.error('Error impersonating tenant', error);
-      alert('Failed to login as tenant.');
+      console.error(error);
     }
   };
 

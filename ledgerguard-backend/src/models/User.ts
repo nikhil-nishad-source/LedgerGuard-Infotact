@@ -21,6 +21,9 @@ const userSchema: Schema<IUser> = new Schema(
   { timestamps: true }
 );
 
+userSchema.index({ tenantId: 1 });
+userSchema.index({ role: 1 });
+
 userSchema.pre<IUser>('save', async function () {
   if (!this.isModified('password')) {
     return;

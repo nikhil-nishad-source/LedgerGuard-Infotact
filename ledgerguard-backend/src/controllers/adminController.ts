@@ -5,16 +5,38 @@ import User from "../models/User"; // Ye master DB se connect hai
 import invoiceSchema from "../models/Invoice";
 import { getTenantConnection } from "../config/dynamicDb";
 import jwt from 'jsonwebtoken';
-import fs from 'fs';
-import path from 'path';
+import { getPrivateKey } from '../utils/keyManager';
 
-const privateKey = fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
+const privateKey = getPrivateKey();
+
+// --- Types Add Kar ---
+interface TenantInfo {
+    _id: string;
+    adminName: string;
+    email: string;
+    createdAt: string;
+}
+
+interface InvoiceDoc {
+    _id: string;
+    clientName: string;
+    amount: number;
+    status: string;
+    createdAt: string;
+    tenantId: string;
+}
+
+interface MonthlyData {
+    _id: string;
+    paidRevenue: number;
+    pendingAmount: number;
+    totalInvoices: number;
+}
 
 // 1. Saare Tenants (Clients) ki list nikalna
 export const getAllTenants = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        // Master DB (ledgerguard) se saare users nikal rahe hain jinka role 'admin' hai
-        const tenants = await User.aggregate([
+        const tenants: TenantInfo[] = await User.aggregate([
             { $match: { role: 'admin' } },
             {
                 $group: {
@@ -54,14 +76,20 @@ export const deleteTenant = async (req: AuthRequest, res: Response): Promise<voi
 export const impersonateTenant = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const { tenantId } = req.body;
-        const user = await User.findOne({ tenantId });
+
+        // Validation
+        if (typeof tenantId !== 'string' || !tenantId.trim() || tenantId === 'system') {
+            res.status(400).json({ message: "Invalid tenant ID" });
+            return;
+        }
+
+        const user = await User.findOne({ tenantId, role: 'admin' });
 
         if (!user) {
             res.status(404).json({ message: "Tenant user not found" });
             return;
         }
 
-        // Us user ke liye naya token generate karo
         const token = jwt.sign(
             { id: user._id, tenantId: user.tenantId, role: user.role },
             privateKey,
@@ -69,13 +97,8 @@ export const impersonateTenant = async (req: AuthRequest, res: Response): Promis
         );
 
         res.status(200).json({
-            _id: user._id,
-            name: user.name,
-            email: user.email,
-            tenantId: user.tenantId,
-            role: user.role,
-            token: token,
-            message: "Impersonation successful"
+            _id: user._id, name: user.name, email: user.email,
+            tenantId: user.tenantId, role: user.role, token
         });
     } catch (error) {
         res.status(500).json({ message: "Error impersonating tenant" });
@@ -140,7 +163,7 @@ export const getAdminOverview = async (req: AuthRequest, res: Response): Promise
 export const getAllInvoices = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const tenants: string[] = await User.distinct("tenantId", { role: "admin" });
-        const allInvoices: any[] = [];
+        const allInvoices: InvoiceDoc[] = [];
 
         for (const tenantId of tenants) {
             const db = await getTenantConnection(tenantId);
@@ -151,16 +174,13 @@ export const getAllInvoices = async (req: AuthRequest, res: Response): Promise<v
                 .sort({ createdAt: -1 })
                 .lean();
 
-            invoices.forEach((inv: any) => {
+            invoices.forEach((inv: InvoiceDoc) => {
                 allInvoices.push({ ...inv, tenantId });
             });
         }
-
         allInvoices.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
         res.status(200).json(allInvoices);
     } catch (error) {
-        console.error("Admin invoices error:", error);
         res.status(500).json({ message: "Error fetching invoices" });
     }
 };
@@ -187,7 +207,7 @@ export const getAdminAnalytics = async (req: AuthRequest, res: Response): Promis
                 },
             ]);
 
-            monthly.forEach((m: any) => {
+            monthly.forEach((m: MonthlyData) => {
                 if (!monthlyMap[m._id]) {
                     monthlyMap[m._id] = { paidRevenue: 0, pendingAmount: 0, totalInvoices: 0 };
                 }

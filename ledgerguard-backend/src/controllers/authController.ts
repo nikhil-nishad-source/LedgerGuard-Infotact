@@ -1,11 +1,9 @@
 import { Request, Response } from 'express';
 import User from '../models/User';
 import jwt from 'jsonwebtoken';
-import fs from 'fs';
-import path from 'path';
+import { getPrivateKey } from '../utils/keyManager';
 
-// Private key ko yahan define kar diya taaki har baar read na karna pade
-const privateKey = fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
+const privateKey = getPrivateKey();
 
 const generateToken = (id: string, tenantId: string, role: string): string => {
   return jwt.sign({ id, tenantId, role }, privateKey, { algorithm: 'RS256', expiresIn: '30d' });
@@ -34,7 +32,7 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
         token: generateToken(user._id.toString(), user.tenantId, user.role),
       });
     }
-  } catch (error) {
+  } catch (error: unknown) {
     console.error('Registration Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
@@ -57,7 +55,8 @@ export const authUser = async (req: Request, res: Response): Promise<void> => {
     } else {
       res.status(401).json({ message: 'Invalid email or password' });
     }
-  } catch (error) {
+  } catch (error: unknown) {
+    console.error('Login Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 };

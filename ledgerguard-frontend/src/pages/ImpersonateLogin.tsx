@@ -1,27 +1,44 @@
 import { useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import type { UserInfo } from '../types/billing';
 
 const ImpersonateLogin = () => {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   useEffect(() => {
-    const dataStr = searchParams.get('data');
+    const dataStr = sessionStorage.getItem('tempImpersonate');
+    
     if (dataStr) {
       try {
-        const data = JSON.parse(decodeURIComponent(dataStr));
-        // sessionStorage use kar rahe hain taaki ye sirf is tab tak limited rahe
+        // Data ko parse karo aur proper type assign karo
+        const data = JSON.parse(dataStr) as UserInfo;
+        
+        // Validation check: Agar token nahi hai toh error throw karo
+        if (!data.token) {
+          throw new Error('Invalid impersonation data: Missing token');
+        }
+
+        // Session mein login data save karo
         sessionStorage.setItem('userInfo', JSON.stringify(data));
+        
+        // Temporary data ko clear karo
+        sessionStorage.removeItem('tempImpersonate'); 
+        
+        // Dashboard par redirect karo
         navigate('/dashboard');
-        // Force reload taaki naya tenant load ho jaye
+        
+        // Page reload taaki naya tenant context load ho jaye
         setTimeout(() => window.location.reload(), 100);
-      } catch {
+      } catch (error: unknown) {
+        // Strict error logging
+        console.error('Impersonation failed:', error);
         navigate('/login');
       }
     } else {
+      // Agar direct URL se koi aaya hai bina data ke
       navigate('/login');
     }
-  }, [searchParams, navigate]);
+  }, [navigate]);
 
   return (
     <div className="flex h-screen items-center justify-center" style={{ background: 'var(--app-bg)' }}>

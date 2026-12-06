@@ -12,13 +12,13 @@ const AdminInvoices = () => {
     const fetchInvoices = async () => {
       try {
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-        const { data } = await axios.get('http://localhost:5000/api/admin/invoices', config);
+        const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/invoices`, config);
         setInvoices(data);
         setLoading(false);
       } catch (error) { console.error(error); setLoading(false); }
     };
     fetchInvoices();
-  }, []);
+  }, [userInfo.token]);
 
   const filtered = invoices.filter(inv =>
     inv.clientName.toLowerCase().includes(search.toLowerCase()) ||

@@ -10,7 +10,7 @@ const AdminOverview = () => {
     const fetchStats = async () => {
       try {
         const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-        const { data } = await axios.get('http://localhost:5000/api/admin/overview', config);
+        const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/admin/overview`, config);
         setStats(data);
       } catch (error) { console.error(error); }
     };

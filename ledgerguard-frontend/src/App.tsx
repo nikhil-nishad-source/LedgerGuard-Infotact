@@ -20,17 +20,24 @@ function App() {
     <ThemeProvider>
       <Router>
         <Routes>
+          {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/admin" element={<SuperAdminLayout />}>
-            <Route index element={<AdminOverview />} />
-            <Route path="companies" element={<AdminCompanies />} />
-            <Route path="invoices" element={<AdminInvoices />} />
-            <Route path="analytics" element={<AdminAnalytics />} />
-          </Route>
           <Route path="/impersonate-login" element={<ImpersonateLogin />} />
-          <Route element={<ProtectedRoute />}>
+
+          {/* Admin Routes (Protected + SuperAdmin Only) */}
+          <Route element={<ProtectedRoute requireSuperAdmin={true} />}>
+            <Route path="/admin" element={<SuperAdminLayout />}>
+              <Route index element={<AdminOverview />} />
+              <Route path="companies" element={<AdminCompanies />} />
+              <Route path="invoices" element={<AdminInvoices />} />
+              <Route path="analytics" element={<AdminAnalytics />} />
+            </Route>
+          </Route>
+
+          {/* User Dashboard Routes (Protected) */}
+          <Route element={<ProtectedRoute requireSuperAdmin={false} />}>
             <Route path="/dashboard" element={<DashboardLayout />}>
               <Route index element={<Dashboard />} />
               <Route path="billing" element={<BillingLedger />} />

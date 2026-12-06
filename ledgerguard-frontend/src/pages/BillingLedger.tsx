@@ -28,6 +28,7 @@ const BillingLedger = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [clientName, setClientName] = useState('');
   const [amount, setAmount] = useState('');
+  const [currentIdempotencyKey, setCurrentIdempotencyKey] = useState('');
 
   // Pagination & Performance States
   const [currentPage, setCurrentPage] = useState(1);
@@ -88,7 +89,7 @@ const BillingLedger = () => {
         {
           clientName,
           amount: Number(amount),
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: currentIdempotencyKey,
         },
         config
       );
@@ -210,7 +211,11 @@ const BillingLedger = () => {
             </div>
 
             <button
-              onClick={() => { setIsModalOpen(true); setErrorMsg(''); }}
+              onClick={() => {
+                setIsModalOpen(true);
+                setErrorMsg('');
+                setCurrentIdempotencyKey(crypto.randomUUID());
+              }}
               className="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700"
             >
               <Plus size={14} aria-hidden="true" />
