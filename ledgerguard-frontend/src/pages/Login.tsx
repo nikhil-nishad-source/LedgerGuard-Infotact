@@ -23,8 +23,12 @@ const Login = () => {
         config
       );
 
-      localStorage.setItem('userInfo', JSON.stringify(data));
-      navigate('/dashboard');
+      sessionStorage.setItem('userInfo', JSON.stringify(data));
+      if (data.role === 'superadmin') {
+        navigate('/admin'); // Super admin ko admin panel par bhej
+      } else {
+        navigate('/dashboard'); // Normal admin ko dashboard par bhej
+      }
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
         setError(error.response?.data?.message || 'Something went wrong');

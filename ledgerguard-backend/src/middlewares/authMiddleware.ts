@@ -6,6 +6,7 @@ import path from 'path';
 interface JwtPayload {
   id: string;
   tenantId: string;
+  role?: string;
 }
 
 export interface AuthRequest extends Request {

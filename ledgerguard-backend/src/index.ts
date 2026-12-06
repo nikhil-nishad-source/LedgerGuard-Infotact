@@ -18,6 +18,7 @@ import { connectRedis } from './config/redis';
 import authRoutes from './routes/authRoutes';
 import tenantRoutes from './routes/tenantRoutes';
 import billingRoutes from './routes/billingRoutes';
+import adminRoutes from './routes/adminRoutes';
 
 dotenv.config();
 
@@ -75,6 +76,7 @@ app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/tenant', tenantRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.get('/', (req: Request, res: Response) => {
   res.status(200).json({ message: 'LedgerGuard API is running securely with WebSockets.' });

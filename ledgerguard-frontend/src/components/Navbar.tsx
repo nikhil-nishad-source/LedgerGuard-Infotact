@@ -5,7 +5,7 @@ import useTheme from '../context/useTheme';
 import type { UserInfo } from '../types/billing';
 
 const Navbar = () => {
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
+  const userInfo = JSON.parse(sessionStorage.getItem('userInfo') || '{}') as UserInfo;
   const userName = userInfo.name || 'Admin';
   const userRole = userInfo.role || 'Admin';
   const initial = userName.charAt(0).toUpperCase();

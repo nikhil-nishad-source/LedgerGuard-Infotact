@@ -72,7 +72,7 @@ const getDateRange = (range: AnalyticsRange): { startDate?: string; endDate?: st
 };
 
 const Analytics = () => {
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
+  const userInfo = JSON.parse(sessionStorage.getItem('userInfo') || '{}') as UserInfo;
   const [trendData, setTrendData] = useState<TrendData | null>(null);
   const [chartData, setChartData] = useState<ChartData<'doughnut'> | null>(null);
   const [errorMessage, setErrorMessage] = useState('');

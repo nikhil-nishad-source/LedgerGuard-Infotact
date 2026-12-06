@@ -9,7 +9,7 @@ const formatMetric = (value: number | undefined, suffix = '') => (
 );
 
 const Dashboard = () => {
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
+  const userInfo = JSON.parse(sessionStorage.getItem('userInfo') || '{}') as UserInfo;
   const [analyticsData, setAnalyticsData] = useState<BillingAnalytics | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 

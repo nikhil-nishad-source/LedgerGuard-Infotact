@@ -4,12 +4,11 @@ import jwt from 'jsonwebtoken';
 import fs from 'fs';
 import path from 'path';
 
-const getPrivateKey = (): string => {
-  return fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
-};
+// Private key ko yahan define kar diya taaki har baar read na karna pade
+const privateKey = fs.readFileSync(path.join(__dirname, '../../private.pem'), 'utf8');
 
-const generateToken = (id: string, tenantId: string): string => {
-  return jwt.sign({ id, tenantId }, getPrivateKey(), { algorithm: 'RS256', expiresIn: '30d' });
+const generateToken = (id: string, tenantId: string, role: string): string => {
+  return jwt.sign({ id, tenantId, role }, privateKey, { algorithm: 'RS256', expiresIn: '30d' });
 };
 
 export const registerUser = async (req: Request, res: Response): Promise<void> => {
@@ -22,19 +21,21 @@ export const registerUser = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
+    // By default role 'admin' hi rahega
     const user = await User.create({ name, email, password, tenantId });
-    
+
     if (user) {
       res.status(201).json({
         _id: user._id,
         name: user.name,
         email: user.email,
         tenantId: user.tenantId,
-        token: generateToken(user._id.toString(), user.tenantId),
+        role: user.role,
+        token: generateToken(user._id.toString(), user.tenantId, user.role),
       });
     }
   } catch (error) {
-    console.error('Registration Error:', error); 
+    console.error('Registration Error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -50,7 +51,8 @@ export const authUser = async (req: Request, res: Response): Promise<void> => {
         name: user.name,
         email: user.email,
         tenantId: user.tenantId,
-        token: generateToken(user._id.toString(), user.tenantId),
+        role: user.role,
+        token: generateToken(user._id.toString(), user.tenantId, user.role),
       });
     } else {
       res.status(401).json({ message: 'Invalid email or password' });

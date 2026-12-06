@@ -18,7 +18,7 @@ interface PaginationData {
 }
 
 const BillingLedger = () => {
-  const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}') as UserInfo;
+  const userInfo = JSON.parse(sessionStorage.getItem('userInfo') || '{}') as UserInfo;
   const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
