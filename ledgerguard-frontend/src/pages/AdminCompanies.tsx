@@ -47,13 +47,18 @@ const AdminCompanies = () => {
   const handleImpersonate = async (tenantId: string) => {
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      const { data } = await axios.post(`${import.meta.env.VITE_API_URL}/api/admin/impersonate`, { tenantId }, config);
+      const { data } = await axios.post(
+        `${import.meta.env.VITE_API_URL}/api/admin/impersonate`,
+        { tenantId },
+        config
+      );
 
-      // Data ko sessionStorage mein daal de
-      sessionStorage.setItem('tempImpersonate', JSON.stringify(data));
+      // LOCALSTORAGE use karo (sessionStorage nahi) — taaki naye tab me available ho
+      localStorage.setItem('tempImpersonate', JSON.stringify(data));
       window.open('/impersonate-login', '_blank');
     } catch (error) {
-      console.error(error);
+      console.error('Error impersonating tenant', error);
+      alert('Failed to login as tenant. Please try again.');
     }
   };
 
