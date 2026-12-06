@@ -2,6 +2,7 @@
 
 > *Dynamic Multi-Tenant Zero-Knowledge Billing Engine — enterprise-grade billing with strict data isolation, fail-proof transactions, and real-time analytics.*
 
+![Status](https://img.shields.io/badge/Status-Live-brightgreen?style=for-the-badge)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Node.js](https://img.shields.io/badge/Node.js-18+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
@@ -13,11 +14,14 @@
 
 It exists to solve three problems that plague multi-tenant billing systems: **cross-tenant data leaks**, **duplicate charges caused by network failures**, and **lack of real-time visibility**.
 
+![LedgerGuard Landing Page](ledgerguard-backend/docs/images/01-landing.webp)
+
 ---
 
 ## 📑 Table of Contents
 
 - [🌐 Live Demo](#-live-demo)
+- [🎭 Demo Credentials](#-demo-credentials)
 - [✨ Key Features](#-key-features)
 - [🏗️ Architecture & Tech Stack](#️-architecture--tech-stack)
 - [🚀 Getting Started (Local Setup)](#-getting-started-local-setup)
@@ -39,6 +43,13 @@ It exists to solve three problems that plague multi-tenant billing systems: **cr
 
 ---
 
+## 🎭 Demo Credentials
+
+- **Super Admin:** super@ledgerguard.com / superpassword123
+- **Company Admin:** admin@company.com / password123
+
+---
+
 ## ✨ Key Features
 
 ### 🏢 Company Admin (Tenant Level)
@@ -51,12 +62,32 @@ It exists to solve three problems that plague multi-tenant billing systems: **cr
 - 🌙 **Dark Mode**
 - 🚀 **Redis caching**: cache `HIT`/`MISS` and DB query time shown in the UI
 
+**📸 Dashboard**
+
+![Company Admin Dashboard with KPI cards](ledgerguard-backend/docs/images/02-dashboard.webp)
+
+**📸 Billing Ledger**
+
+![Billing Ledger with search, filters, pagination and Cache HIT](ledgerguard-backend/docs/images/03-billing-ledger.webp)
+
+**📸 Analytics**
+
+![Analytics with revenue trend and invoice distribution](ledgerguard-backend/docs/images/04-analytics.webp)
+
 ### 👑 Super Admin (God Mode)
 
 - 🛠️ **Separate control panel** with its own layout
 - 🏢 **View all companies** and **delete entire tenant databases**
 - 🎭 **Impersonate any tenant** (Login As, opens in a new tab)
 - 🌍 **Global platform overview** and combined analytics across all tenants
+
+**📸 Companies**
+
+![Super Admin: All Companies](ledgerguard-backend/docs/images/05-super-admin-companies.webp)
+
+**📸 Global Analytics**
+
+![Super Admin: Global Analytics](ledgerguard-backend/docs/images/06-super-admin-analytics.webp)
 
 ### 🛡️ Security & Reliability
 
