@@ -1,41 +1,43 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { UserInfo } from '../types/billing';
 
 const ImpersonateLogin = () => {
   const navigate = useNavigate();
+  // Ye ref ensure karega ki logic sirf ek baar chale (Strict Mode fix)
+  const isProcessed = useRef(false);
 
   useEffect(() => {
-    const dataStr = sessionStorage.getItem('tempImpersonate');
-    
+    if (isProcessed.current) return;
+    isProcessed.current = true;
+
+    const dataStr = localStorage.getItem('tempImpersonate');
+
     if (dataStr) {
       try {
-        // Data ko parse karo aur proper type assign karo
-        const data = JSON.parse(dataStr) as UserInfo;
+        const data = JSON.parse(dataStr);
         
-        // Validation check: Agar token nahi hai toh error throw karo
         if (!data.token) {
-          throw new Error('Invalid impersonation data: Missing token');
+          localStorage.removeItem('tempImpersonate');
+          navigate('/login');
+          return;
         }
 
-        // Session mein login data save karo
+        // SessionStorage me user info daalo
         sessionStorage.setItem('userInfo', JSON.stringify(data));
         
-        // Temporary data ko clear karo
-        sessionStorage.removeItem('tempImpersonate'); 
+        // Temp data delete karo
+        localStorage.removeItem('tempImpersonate');
+
+        // Hard Reload use karo taaki naya session puri tarah se apply ho jaye
+        window.location.href = '/dashboard'; 
         
-        // Dashboard par redirect karo
-        navigate('/dashboard');
-        
-        // Page reload taaki naya tenant context load ho jaye
-        setTimeout(() => window.location.reload(), 100);
-      } catch (error: unknown) {
-        // Strict error logging
-        console.error('Impersonation failed:', error);
+      } catch (error) {
+        console.error('Impersonation parse error:', error);
+        localStorage.removeItem('tempImpersonate');
         navigate('/login');
       }
     } else {
-      // Agar direct URL se koi aaya hai bina data ke
+      // Agar data nahi mila toh login bhej do
       navigate('/login');
     }
   }, [navigate]);
