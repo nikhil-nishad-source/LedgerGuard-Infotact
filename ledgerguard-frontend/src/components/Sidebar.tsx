@@ -16,6 +16,12 @@ const Sidebar = () => {
     pathname === path || (path !== '/dashboard' && pathname.startsWith(`${path}/`))
   );
 
+  // Naya Logout Handler - Session clear karke login par bhejta hai
+  const handleLogout = () => {
+    sessionStorage.removeItem('userInfo');
+    navigate('/login', { replace: true });
+  };
+
   return (
     <>
       <aside
@@ -60,7 +66,7 @@ const Sidebar = () => {
 
         <div className="p-3" style={{ borderTop: '1px solid var(--sidebar-border)' }}>
           <button
-            onClick={() => navigate('/login')}
+            onClick={handleLogout}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-red-500 transition-colors hover:bg-red-500/10"
           >
             <LogOut size={18} aria-hidden="true" />
@@ -95,7 +101,7 @@ const Sidebar = () => {
           );
         })}
         <button
-          onClick={() => navigate('/login')}
+          onClick={handleLogout}
           className="flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-red-500"
         >
           <LogOut size={20} aria-hidden="true" />

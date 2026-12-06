@@ -25,7 +25,7 @@ const Register = () => {
         config
       );
 
-      localStorage.setItem('userInfo', JSON.stringify(data));
+      sessionStorage.setItem('userInfo', JSON.stringify(data));
       navigate('/dashboard');
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {

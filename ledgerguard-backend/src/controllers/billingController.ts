@@ -232,8 +232,11 @@ export const getInvoices = async (
       return;
     }
 
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
+    let page = Number(req.query.page) || 1;
+    let limit = Number(req.query.limit) || 10;
+    if (page < 1) page = 1;
+    if (limit < 1) limit = 10;
+    if (limit > 50) limit = 50; // Ek page par max 50 invoices
     const skip = (page - 1) * limit;
     const cacheKey = `invoices:${tenantId}:page:${page}:limit:${limit}`;
 
@@ -450,15 +453,33 @@ export const updateInvoiceStatus = async (
     return;
   }
   if (fields.length !== 1 || !("status" in body)) {
-    res
-      .status(400)
-      .json({ message: "Invalid request body: status is required" });
+    res.status(400).json({ message: "Invalid request body: status is required" });
     return;
   }
 
   const status = body.status;
   if (status !== "pending" && status !== "paid") {
     res.status(400).json({ message: "Invalid invoice status" });
+    return;
+  }
+
+  // 1. Redis Distributed Lock acquire karo
+  const lockKey = `ledgerguard:invoice:update:${tenantId}:${req.params.id}`;
+  let lock: RedisLock | null;
+  try {
+    lock = await acquireLock(lockKey);
+  } catch (error: unknown) {
+    console.error("Redis lock error:", error);
+    res.status(503).json({
+      message: "Transaction service temporarily unavailable. Redis lock could not be acquired.",
+    });
+    return;
+  }
+
+  if (!lock) {
+    res.status(409).json({
+      message: "This invoice is already being updated. Please try again.",
+    });
     return;
   }
 
@@ -484,7 +505,7 @@ export const updateInvoiceStatus = async (
     await invoice.save({ session });
     await session.commitTransaction();
 
-    // Cache invalidate karo
+    // Cache invalidate karo (Note: Ek real app mein pattern-based deletion use karte hain, par abhi ke liye main key delete kar rahe hain)
     await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
 
     const io = req.app.get("io");
@@ -508,9 +529,7 @@ export const updateInvoiceStatus = async (
       message: rollbackConfirmed
         ? "Invoice update failed. Transaction rolled back successfully."
         : "Invoice update failed. Transaction rollback could not be confirmed.",
-      rollbackStatus: rollbackConfirmed
-        ? "ROLLED_BACK"
-        : "ROLLBACK_NOT_CONFIRMED",
+      rollbackStatus: rollbackConfirmed ? "ROLLED_BACK" : "ROLLBACK_NOT_CONFIRMED",
     });
   } finally {
     if (session) {
@@ -520,42 +539,70 @@ export const updateInvoiceStatus = async (
         console.error("Error ending invoice update session:", cleanupError);
       }
     }
+    // 2. Lock ko finally block mein release karo
+    if (lock) {
+      try {
+        const released = await releaseLock(lock);
+        if (!released) {
+          console.warn("Redis lock was not released. It will expire automatically.");
+        }
+      } catch (error: unknown) {
+        console.error("Redis lock release error:", error);
+      }
+    }
   }
 };
 
-export const deleteInvoice = async (
-  req: AuthRequest,
-  res: Response,
-): Promise<void> => {
+export const deleteInvoice = async (req: AuthRequest, res: Response): Promise<void> => {
+  const tenantId = req.user?.tenantId;
+  if (!tenantId) { res.status(400).json({ message: "Tenant missing" }); return; }
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+    res.status(400).json({ message: "Invalid invoice ID" }); return;
+  }
+
+  // Redis Lock acquire kar
+  const lockKey = `ledgerguard:invoice:delete:${tenantId}:${req.params.id}`;
+  let lock: RedisLock | null;
   try {
-    const tenantId = req.user?.tenantId;
-    if (!tenantId) {
-      res.status(400).json({ message: "Tenant missing" });
-      return;
-    }
-    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
-      res.status(400).json({ message: "Invalid invoice ID" });
-      return;
-    }
+    lock = await acquireLock(lockKey);
+  } catch (error) {
+    res.status(503).json({ message: "Service temporarily unavailable." }); return;
+  }
+  if (!lock) {
+    res.status(409).json({ message: "This operation is already in progress." }); return;
+  }
+
+  let session: ClientSession | undefined;
+  try {
     const db = await getTenantConnection(tenantId);
     const Invoice = db.models.Invoice || db.model("Invoice", invoiceSchema);
 
-    const invoice = await Invoice.findByIdAndDelete(req.params.id);
+    session = await db.startSession();
+    session.startTransaction();
+
+    const invoice = await Invoice.findByIdAndDelete(req.params.id).session(session);
     if (!invoice) {
+      await session.abortTransaction();
       res.status(404).json({ message: "Invoice not found" });
       return;
     }
 
-    // Cache invalidate karo
-    await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
+    await session.commitTransaction();
 
     const io = req.app.get("io");
     if (io) {
       io.to(`tenant_${tenantId}`).emit("invoice_deleted", invoice._id);
     }
+    // Cache invalidate karo
+    await deleteCache(`invoices:${tenantId}:page:1:limit:10`);
 
     res.status(200).json({ message: "Invoice deleted successfully" });
-  } catch (error) {
+  } catch (error: unknown) {
+    if (session?.inTransaction()) await session.abortTransaction();
+    console.error("Delete invoice error:", error);
     res.status(500).json({ message: "Error deleting invoice" });
+  } finally {
+    if (session) await session.endSession();
+    if (lock) await releaseLock(lock);
   }
 };
