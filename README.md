@@ -43,13 +43,6 @@ It exists to solve three problems that plague multi-tenant billing systems: **cr
 
 ---
 
-## 🎭 Demo Credentials
-
-- **Super Admin:** super@ledgerguard.com / superpassword123
-- **Company Admin:** admin@company.com / password123
-
----
-
 ## ✨ Key Features
 
 ### 🏢 Company Admin (Tenant Level)
